@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('queue:sweep')->everyMinute();
+Schedule::command('retention:prune')->dailyAt('02:00')->timezone('Asia/Jakarta');
