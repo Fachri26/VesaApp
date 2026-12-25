@@ -33,3 +33,13 @@ Thumbs.db
 *.dump
 *.sql.gz
 *.tar.gz
+
+# Perkakas/berkas instruksi AI lokal (tidak dibutuhkan repositori)
+.agents/
+.opencode/
+.claude/
+.codex/
+.cursor/
+.aider*
+opencode.json
+skills-lock.json
