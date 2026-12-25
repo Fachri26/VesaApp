@@ -28,6 +28,7 @@ class EntryWriter
         }
 
         return DB::transaction(function () use ($entry, $expectedVersion, $changes, $actor, $source, $parseResultId): Model {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
             $modelClass = $entry::class;
             $locked = $modelClass::query()
                 ->whereKey($entry->getKey())
@@ -92,6 +93,7 @@ class EntryWriter
         }
 
         return DB::transaction(function () use ($entry, $actor, $source, $parseResultId): Model {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
             $entry->setAttribute('version', 1);
             $entry->save();
 

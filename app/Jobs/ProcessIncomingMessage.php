@@ -20,10 +20,14 @@ class ProcessIncomingMessage implements ShouldQueue
 
     public function __construct(
         public readonly int $messageId,
+        public readonly bool $allowLong = false,
     ) {}
 
     public function handle(MessageProcessor $processor): void
     {
-        $processor->process($this->messageId);
+        $delay = max(1, (int) config('vesa.timeouts.ack_delay_seconds', 3));
+        SendAckIfSlow::dispatch($this->messageId)->delay(now()->addSeconds($delay));
+
+        $processor->process($this->messageId, $this->allowLong);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Services\Telegram;
 
 use App\Enums\ConfirmationState;
+use App\Jobs\ProcessIncomingMessage;
 use App\Models\IncomingMessage;
 use App\Models\PendingConfirmation;
 use App\Services\Bot\ScheduleReplyFormatter;
@@ -56,7 +57,7 @@ final class ConfirmationService
         int $telegramId,
         int $chatId,
         int $pesanMasukId,
-        int $parseResultId,
+        ?int $parseResultId,
         Decision $decision,
         ?int $botMessageId = null,
     ): PendingConfirmation {
@@ -150,13 +151,19 @@ final class ConfirmationService
 
             if (in_array($action, ['ya', 'setuju', 'simpan'], true)
                 || ($action === 'pilih' && in_array($option, ['ya', 'benar', 'sesuai', 'tetap'], true))) {
-                if (! $this->canMaterialize($payload)) {
-                    return self::RESULT_UNSUPPORTED;
-                }
-
                 $effectiveMessageId = (int) $row->bot_message_id > 0
                     ? (int) $row->bot_message_id
                     : (int) ($message->message_id ?? 0);
+
+                if ($this->isLongMessage($payload)) {
+                    $this->continueLongMessage($row, $payload, $now, $effectiveMessageId);
+
+                    return self::RESULT_APPROVED;
+                }
+
+                if (! $this->canMaterialize($payload)) {
+                    return self::RESULT_UNSUPPORTED;
+                }
 
                 $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
                 $materialized = $this->materialize(
@@ -164,7 +171,7 @@ final class ConfirmationService
                     (int) $row->telegram_id,
                     $this->approvalStatus($payload),
                     'bot',
-                    (int) $row->parse_result_id,
+                    $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
                 );
                 $row->bot_message_id = $effectiveMessageId;
                 $this->enqueueEditSummary($row, $materialized, self::RESULT_APPROVED, $effectiveMessageId);
@@ -273,7 +280,7 @@ final class ConfirmationService
 
             $payload = $this->decodePayload($locked->payload);
 
-            if ($isApproval && ! $this->canMaterialize($payload)) {
+            if ($isApproval && ! $this->isLongMessage($payload) && ! $this->canMaterialize($payload)) {
                 return false;
             }
 
@@ -288,13 +295,19 @@ final class ConfirmationService
                 return true;
             }
 
+            if ($this->isLongMessage($payload)) {
+                $this->continueLongMessage($locked, $payload, $now, $effectiveMessageId);
+
+                return true;
+            }
+
             $this->closeRow($locked, ConfirmationState::Dijawab, $now, $effectiveMessageId);
             $materialized = $this->materialize(
                 $payload,
                 (int) $locked->telegram_id,
                 $this->approvalStatus($payload),
                 'bot',
-                (int) $locked->parse_result_id,
+                $locked->parse_result_id !== null ? (int) $locked->parse_result_id : null,
             );
             $locked->bot_message_id = $effectiveMessageId;
             $this->enqueueEditSummary($locked, $materialized, self::RESULT_APPROVED, $effectiveMessageId);
@@ -367,7 +380,7 @@ final class ConfirmationService
                 (int) $row->telegram_id,
                 'menunggu_konfirmasi',
                 'system',
-                (int) $row->parse_result_id,
+                $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
             );
 
             $this->outbox->enqueue(
@@ -385,7 +398,7 @@ final class ConfirmationService
     /**
      * @return array<string, mixed>
      */
-    private function buildPayload(Decision $decision, int $parseResultId, int $confirmationId): array
+    private function buildPayload(Decision $decision, ?int $parseResultId, int $confirmationId): array
     {
         $questions = [];
 
@@ -597,7 +610,56 @@ final class ConfirmationService
             (int) $row->telegram_id,
             'menunggu_konfirmasi',
             'system',
-            (int) $row->parse_result_id,
+            $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function isLongMessage(array $payload): bool
+    {
+        $jenis = $payload['jenis'] ?? ($payload['entry']['jenis'] ?? null);
+
+        return $jenis === 'pesan_panjang';
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function continueLongMessage(object $row, array $payload, CarbonImmutable $now, int $messageId): void
+    {
+        $this->closeRow($row, ConfirmationState::Dijawab, $now, $messageId);
+
+        $pesanMasukId = $payload['entry']['pesan_masuk_id'] ?? $row->pesan_masuk_id ?? null;
+
+        if (is_numeric($pesanMasukId) && (int) $pesanMasukId > 0) {
+            DB::table('pesan_masuk')
+                ->where('id', (int) $pesanMasukId)
+                ->update([
+                    'status' => 'menunggu',
+                    'available_at' => $now,
+                    'processed_at' => null,
+                    'lease_until' => null,
+                    'attempts' => 0,
+                    'last_error' => null,
+                ]);
+
+            ProcessIncomingMessage::dispatch((int) $pesanMasukId, true)->afterCommit();
+        }
+
+        $row->bot_message_id = $messageId;
+
+        $this->outbox->enqueue(
+            "confirm:{$row->id}:edit",
+            (int) $row->chat_id,
+            'edit',
+            [
+                'message_id' => $messageId,
+                'text' => 'Pesan panjang dilanjutkan untuk diproses.',
+                'buttons' => [],
+            ],
+            (int) $row->telegram_id,
         );
     }
 

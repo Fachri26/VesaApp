@@ -322,7 +322,8 @@ class ConfirmationTest extends TestCase
         $this->runCallback($postSave->id);
         $this->assertSame('selesai', DB::table('pesan_masuk')->where('id', $postSave->id)->value('status'));
         $this->assertSame(1, DB::table('schedules')->count());
-        $this->assertSame(0, $this->outboundCountByText(ConfirmationService::STALE_TEXT) - 2);
+        $this->assertSame(ConfirmationService::STALE_TEXT, $this->answerText($postSave->id));
+        $this->assertSame(3, $this->outboundCountByText(ConfirmationService::STALE_TEXT));
     }
 
     private function decision(Client $client): Decision

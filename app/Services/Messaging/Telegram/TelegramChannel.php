@@ -18,28 +18,41 @@ use Throwable;
 
 final class TelegramChannel implements ChannelInterface
 {
+    private ?int $lastMessageId = null;
+
     public function __construct(
         private readonly Nutgram $bot,
         private readonly string $token = '',
     ) {}
 
+    public function lastMessageId(): ?int
+    {
+        return $this->lastMessageId;
+    }
+
     public function sendText(OutgoingMessage $message): void
     {
-        $this->call(fn () => $this->bot->sendMessage(
+        $this->lastMessageId = null;
+        $sent = $this->call(fn () => $this->bot->sendMessage(
             text: (string) $message->text,
             chat_id: $message->chatId,
         ));
+
+        $this->rememberMessageId($sent);
     }
 
     public function sendButtons(OutgoingMessage $message): void
     {
+        $this->lastMessageId = null;
         $markup = $this->markup($message->buttons);
 
-        $this->call(fn () => $this->bot->sendMessage(
+        $sent = $this->call(fn () => $this->bot->sendMessage(
             text: (string) $message->text,
             chat_id: $message->chatId,
             reply_markup: $markup,
         ));
+
+        $this->rememberMessageId($sent);
     }
 
     public function editText(OutgoingMessage $message): void
@@ -94,10 +107,17 @@ final class TelegramChannel implements ChannelInterface
         return $markup;
     }
 
-    private function call(callable $action): void
+    private function rememberMessageId(mixed $sent): void
+    {
+        if (is_object($sent) && isset($sent->message_id) && is_numeric($sent->message_id)) {
+            $this->lastMessageId = (int) $sent->message_id;
+        }
+    }
+
+    private function call(callable $action): mixed
     {
         try {
-            $action();
+            return $action();
         } catch (TelegramException $exception) {
             $description = $this->sanitize($exception->getMessage());
 

@@ -36,6 +36,7 @@ class Schedule extends Model
         'completed_on',
         'version',
         'reminder_enabled',
+        'deleted_at',
     ];
 
     protected function casts(): array

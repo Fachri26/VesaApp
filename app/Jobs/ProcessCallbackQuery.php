@@ -4,9 +4,11 @@ namespace App\Jobs;
 
 use App\Enums\MessageStatus;
 use App\Models\IncomingMessage;
+use App\Services\Bot\ScheduleCallbackHandler;
 use App\Services\Messaging\Outbox;
 use App\Services\Telegram\ConfirmationCallback;
 use App\Services\Telegram\ConfirmationService;
+use App\Services\Telegram\ScheduleCallback;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -29,9 +31,14 @@ class ProcessCallbackQuery implements ShouldQueue
         public readonly int $messageId,
     ) {}
 
-    public function handle(ConfirmationService $confirmations, Outbox $outbox): void
-    {
-        DB::transaction(function () use ($confirmations, $outbox): void {
+    public function handle(
+        ConfirmationService $confirmations,
+        Outbox $outbox,
+        ?ScheduleCallbackHandler $scheduleCallbacks = null,
+    ): void {
+        $scheduleCallbacks ??= app(ScheduleCallbackHandler::class);
+
+        DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks): void {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
             $message = IncomingMessage::query()
                 ->whereKey($this->messageId)
@@ -46,28 +53,31 @@ class ProcessCallbackQuery implements ShouldQueue
                 return;
             }
 
+            $data = $message->callback_data;
+
             try {
-                $callback = ConfirmationCallback::parse($message->callback_data);
+                $scheduleCallback = ScheduleCallback::parse($data);
             } catch (InvalidArgumentException) {
-                $callback = false;
+                $scheduleCallback = false;
             }
 
-            if ($callback === false) {
-                $outbox->enqueue(
-                    "answer:cb:{$message->id}",
-                    (int) ($message->chat_id ?? 0),
-                    'answer_callback',
-                    [
-                        'callback_query_id' => is_string($message->callback_query_id) && $message->callback_query_id !== ''
-                            ? $message->callback_query_id
-                            : (string) $message->update_id,
-                        'text' => ConfirmationService::STALE_TEXT,
-                        'show_alert' => false,
-                    ],
-                    $message->telegram_id,
-                );
-            } elseif ($callback instanceof ConfirmationCallback) {
-                $confirmations->handleCallback($message, $callback);
+            if ($scheduleCallback instanceof ScheduleCallback) {
+                $text = $scheduleCallbacks->handle($message, $scheduleCallback);
+                $this->answer($message, $outbox, $text);
+            } elseif (is_string($data) && str_starts_with($data, 'p:')) {
+                $this->answer($message, $outbox, ConfirmationService::STALE_TEXT);
+            } else {
+                try {
+                    $callback = ConfirmationCallback::parse($data);
+                } catch (InvalidArgumentException) {
+                    $callback = false;
+                }
+
+                if ($callback === false || $callback === null) {
+                    $this->answer($message, $outbox, ConfirmationService::STALE_TEXT);
+                } elseif ($callback instanceof ConfirmationCallback) {
+                    $confirmations->handleCallback($message, $callback);
+                }
             }
 
             DB::table('pesan_masuk')
@@ -79,5 +89,24 @@ class ProcessCallbackQuery implements ShouldQueue
                     'last_error' => null,
                 ]);
         });
+    }
+
+    private function answer(IncomingMessage $message, Outbox $outbox, string $text): void
+    {
+        $callbackQueryId = is_string($message->callback_query_id) && $message->callback_query_id !== ''
+            ? $message->callback_query_id
+            : (string) $message->update_id;
+
+        $outbox->enqueue(
+            "answer:cb:{$message->id}",
+            (int) ($message->chat_id ?? 0),
+            'answer_callback',
+            [
+                'callback_query_id' => $callbackQueryId,
+                'text' => $text,
+                'show_alert' => false,
+            ],
+            $message->telegram_id,
+        );
     }
 }

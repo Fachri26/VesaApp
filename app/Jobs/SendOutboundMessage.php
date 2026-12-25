@@ -49,7 +49,14 @@ class SendOutboundMessage implements ShouldQueue
                 default => throw new InvalidArgumentException('Jenis outbound tidak dikenal.'),
             };
 
-            $outbox->markSent($row);
+            $telegramMessageId = null;
+
+            if (method_exists($channel, 'lastMessageId')) {
+                $value = $channel->lastMessageId();
+                $telegramMessageId = is_int($value) && $value > 0 ? $value : null;
+            }
+
+            $outbox->markSent($row, $telegramMessageId);
         } catch (BotBlockedException) {
             $outbox->markFailed($row, 'bot_blocked', true);
         } catch (RateLimitedException $exception) {

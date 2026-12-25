@@ -15,6 +15,7 @@ return [
 
     'timeouts' => [
         'message_lease_minutes' => 2,
+        'ack_delay_seconds' => 3,
         'confirmation_hours' => 12,
         'webhook_max_body_bytes' => 1_048_576,
         'queue_retry_delays_seconds' => [10, 30, 90],

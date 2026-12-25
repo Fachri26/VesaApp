@@ -84,18 +84,23 @@ final class Outbox
         return OutboundMessage::query()->find($id);
     }
 
-    public function markSent(OutboundMessage $message): void
+    public function markSent(OutboundMessage $message, ?int $telegramMessageId = null): void
     {
         $now = CarbonImmutable::now('UTC');
+        $changes = [
+            'status' => 'terkirim',
+            'sent_at' => $now,
+            'last_error' => null,
+            'updated_at' => $now,
+        ];
+
+        if ($telegramMessageId !== null && $telegramMessageId > 0) {
+            $changes['telegram_message_id'] = $telegramMessageId;
+        }
 
         DB::table('outbound_messages')
             ->where('id', $message->id)
-            ->update([
-                'status' => 'terkirim',
-                'sent_at' => $now,
-                'last_error' => null,
-                'updated_at' => $now,
-            ]);
+            ->update($changes);
     }
 
     public function markFailed(

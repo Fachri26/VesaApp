@@ -11,6 +11,7 @@ class OutboundMessage extends Model
         'idempotency_key',
         'telegram_id',
         'chat_id',
+        'telegram_message_id',
         'kind',
         'payload',
         'status',
