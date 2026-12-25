@@ -21,6 +21,7 @@ class IncomingMessage extends Model
         'message_id',
         'reply_to_message_id',
         'callback_data',
+        'callback_query_id',
         'raw_text',
         'content_hash',
         'status',

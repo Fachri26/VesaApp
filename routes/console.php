@@ -9,5 +9,6 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('queue:sweep')->everyMinute();
+Schedule::command('confirm:expire')->everyMinute();
 Schedule::command('retention:prune')->dailyAt('02:00')->timezone('Asia/Jakarta');
 Schedule::command('prayer:generate')->yearlyOn(12, 1, '03:00')->timezone('Asia/Jakarta');

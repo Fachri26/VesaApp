@@ -1,0 +1,699 @@
+<?php
+
+namespace App\Services\Telegram;
+
+use App\Enums\ConfirmationState;
+use App\Models\IncomingMessage;
+use App\Models\PendingConfirmation;
+use App\Services\Bot\ScheduleReplyFormatter;
+use App\Services\Messaging\Outbox;
+use App\Services\Parser\Decision\Decision;
+use App\Services\Parser\Decision\EntryDraft;
+use App\Services\Schedules\ScheduleWriter;
+use App\Services\Settings\Settings;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+final class ConfirmationService
+{
+    public const NOTICE = 'Belum dikonfirmasi. Bila tidak dijawab, entri tampil di web untuk ditinjau admin.';
+
+    public const STALE_TEXT = 'tombol ini sudah tidak berlaku';
+
+    public const SUPERSEDED_NOTICE = 'Konfirmasi sebelumnya yang belum dijawab dipindahkan ke web untuk ditinjau admin.';
+
+    /**
+     * @var list<string>
+     */
+    public const APPROVAL_WORDS = ['oke', 'ok', 'ya', 'siap', 'setuju', 'betul'];
+
+    /**
+     * @var list<string>
+     */
+    public const REJECTION_WORDS = ['batal', 'tidak', 'salah'];
+
+    public const RESULT_APPROVED = 'approved';
+
+    public const RESULT_REJECTED = 'rejected';
+
+    public const RESULT_STALE = 'stale';
+
+    public const RESULT_FORBIDDEN = 'forbidden';
+
+    public const RESULT_ANSWERED = 'answered';
+
+    public const RESULT_EDIT = 'edit';
+
+    public const RESULT_UNSUPPORTED = 'unsupported';
+
+    public function __construct(
+        private readonly ScheduleWriter $schedules,
+        private readonly ScheduleReplyFormatter $replies,
+        private readonly Outbox $outbox,
+    ) {}
+
+    public function open(
+        int $telegramId,
+        int $chatId,
+        int $pesanMasukId,
+        int $parseResultId,
+        Decision $decision,
+        ?int $botMessageId = null,
+    ): PendingConfirmation {
+        return DB::transaction(function () use ($telegramId, $chatId, $pesanMasukId, $parseResultId, $decision, $botMessageId): PendingConfirmation {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $this->supersede($telegramId);
+
+            $now = CarbonImmutable::now('UTC');
+            $expireHours = max(1, (int) Settings::get('confirm.expire_hours'));
+            $id = (int) DB::table('pending_confirmations')->insertGetId([
+                'telegram_id' => $telegramId,
+                'chat_id' => $chatId,
+                'bot_message_id' => $botMessageId ?? 0,
+                'pesan_masuk_id' => $pesanMasukId,
+                'parse_result_id' => $parseResultId,
+                'payload' => '{}',
+                'state' => ConfirmationState::Menunggu->value,
+                'expires_at' => $now->addHours($expireHours),
+                'created_at' => $now,
+                'closed_at' => null,
+            ]);
+
+            $payload = $this->buildPayload($decision, $parseResultId, $id);
+
+            DB::table('pending_confirmations')
+                ->where('id', $id)
+                ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+            [$text, $buttons] = $this->questionMessage($decision, $payload);
+
+            $this->outbox->enqueue(
+                "confirm:{$id}:question",
+                $chatId,
+                'tombol',
+                [
+                    'text' => $text,
+                    'buttons' => $buttons,
+                ],
+                $telegramId,
+            );
+
+            return PendingConfirmation::query()->findOrFail($id);
+        });
+    }
+
+    public function handleCallback(IncomingMessage $message, ConfirmationCallback $callback): string
+    {
+        $now = CarbonImmutable::now('UTC');
+
+        $result = DB::transaction(function () use ($message, $callback, $now): string {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $row = DB::table('pending_confirmations')
+                ->where('id', $callback->confirmationId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($row === null) {
+                return self::RESULT_STALE;
+            }
+
+            if ((int) $row->telegram_id !== (int) $message->telegram_id) {
+                return self::RESULT_FORBIDDEN;
+            }
+
+            if ($row->state !== ConfirmationState::Menunggu->value) {
+                return self::RESULT_STALE;
+            }
+
+            if ($now->greaterThanOrEqualTo(CarbonImmutable::parse((string) $row->expires_at, 'UTC')->setTimezone('UTC'))) {
+                $this->expireRow($row, $now);
+
+                return self::RESULT_STALE;
+            }
+
+            $payload = $this->decodePayload($row->payload);
+
+            if (isset($payload['parse_result_id']) && (int) $payload['parse_result_id'] !== (int) $row->parse_result_id) {
+                return self::RESULT_STALE;
+            }
+
+            $action = strtolower($callback->action);
+            $option = $callback->option !== null ? strtolower($callback->option) : null;
+
+            if (in_array($action, ['batal', 'tolak', 'tidak'], true)
+                || ($action === 'pilih' && in_array($option, ['batal', 'tolak', 'tidak'], true))) {
+                $this->closeRow($row, ConfirmationState::Ditolak, $now);
+                $this->enqueueEditSummary($row, null, self::RESULT_REJECTED, (int) ($message->message_id ?? 0));
+
+                return self::RESULT_REJECTED;
+            }
+
+            if (in_array($action, ['ya', 'setuju', 'simpan'], true)
+                || ($action === 'pilih' && in_array($option, ['ya', 'benar', 'sesuai', 'tetap'], true))) {
+                if (! $this->canMaterialize($payload)) {
+                    return self::RESULT_UNSUPPORTED;
+                }
+
+                $effectiveMessageId = (int) $row->bot_message_id > 0
+                    ? (int) $row->bot_message_id
+                    : (int) ($message->message_id ?? 0);
+
+                $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+                $materialized = $this->materialize(
+                    $payload,
+                    (int) $row->telegram_id,
+                    $this->approvalStatus($payload),
+                    'bot',
+                    (int) $row->parse_result_id,
+                );
+                $row->bot_message_id = $effectiveMessageId;
+                $this->enqueueEditSummary($row, $materialized, self::RESULT_APPROVED, $effectiveMessageId);
+
+                return self::RESULT_APPROVED;
+            }
+
+            if ($action === 'ubah') {
+                return self::RESULT_EDIT;
+            }
+
+            if ($action === 'pilih') {
+                $payload['answers'] = is_array($payload['answers'] ?? null) ? $payload['answers'] : [];
+                $payload['answers'][] = [
+                    'action' => 'pilih',
+                    'option' => $callback->option,
+                    'at' => $now->toIso8601String(),
+                ];
+
+                DB::table('pending_confirmations')
+                    ->where('id', $row->id)
+                    ->where('state', ConfirmationState::Menunggu->value)
+                    ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+                return self::RESULT_ANSWERED;
+            }
+
+            return self::RESULT_STALE;
+        });
+
+        $this->answerCallback($message, $result);
+
+        return $result;
+    }
+
+    public function handleTextReply(IncomingMessage $message): bool
+    {
+        $text = $this->normalizeText((string) ($message->raw_text ?? ''));
+
+        if ($text === '') {
+            return false;
+        }
+
+        $now = CarbonImmutable::now('UTC');
+
+        return DB::transaction(function () use ($message, $text, $now): bool {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $waiting = DB::table('pending_confirmations')
+                ->where('telegram_id', $message->telegram_id)
+                ->where('state', ConfirmationState::Menunggu->value)
+                ->orderByDesc('id')
+                ->get();
+
+            if ($waiting->isEmpty()) {
+                return false;
+            }
+
+            $row = null;
+            $replyTo = $message->reply_to_message_id !== null ? (int) $message->reply_to_message_id : null;
+
+            if ($replyTo !== null) {
+                foreach ($waiting as $candidate) {
+                    $botMessageId = (int) $candidate->bot_message_id;
+
+                    if ($botMessageId === $replyTo || $botMessageId === 0) {
+                        $row = $candidate;
+
+                        break;
+                    }
+                }
+
+                if ($row === null) {
+                    return false;
+                }
+            } else {
+                if ($waiting->count() !== 1) {
+                    return false;
+                }
+
+                $row = $waiting->first();
+            }
+
+            $locked = DB::table('pending_confirmations')
+                ->where('id', $row->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($locked === null || $locked->state !== ConfirmationState::Menunggu->value) {
+                return false;
+            }
+
+            if ($now->greaterThanOrEqualTo(CarbonImmutable::parse((string) $locked->expires_at, 'UTC')->setTimezone('UTC'))) {
+                $this->expireRow($locked, $now);
+
+                return false;
+            }
+
+            $isApproval = in_array($text, self::APPROVAL_WORDS, true);
+            $isRejection = in_array($text, self::REJECTION_WORDS, true);
+
+            if (! $isApproval && ! $isRejection) {
+                $this->remindOnce($locked);
+
+                return false;
+            }
+
+            $payload = $this->decodePayload($locked->payload);
+
+            if ($isApproval && ! $this->canMaterialize($payload)) {
+                return false;
+            }
+
+            $effectiveMessageId = (int) $locked->bot_message_id > 0
+                ? (int) $locked->bot_message_id
+                : (int) ($replyTo ?? 0);
+
+            if ($isRejection) {
+                $this->closeRow($locked, ConfirmationState::Ditolak, $now, $effectiveMessageId);
+                $this->enqueueEditSummary($locked, null, self::RESULT_REJECTED, $effectiveMessageId);
+
+                return true;
+            }
+
+            $this->closeRow($locked, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+            $materialized = $this->materialize(
+                $payload,
+                (int) $locked->telegram_id,
+                $this->approvalStatus($payload),
+                'bot',
+                (int) $locked->parse_result_id,
+            );
+            $locked->bot_message_id = $effectiveMessageId;
+            $this->enqueueEditSummary($locked, $materialized, self::RESULT_APPROVED, $effectiveMessageId);
+
+            return true;
+        });
+    }
+
+    public function expireDue(?CarbonImmutable $now = null): int
+    {
+        $now ??= CarbonImmutable::now('UTC');
+
+        $ids = DB::table('pending_confirmations')
+            ->where('state', ConfirmationState::Menunggu->value)
+            ->where('expires_at', '<=', $now->format('Y-m-d H:i:sP'))
+            ->orderBy('id')
+            ->pluck('id');
+
+        $expired = 0;
+
+        foreach ($ids as $id) {
+            $didExpire = DB::transaction(function () use ($id, $now): bool {
+                DB::statement("SET LOCAL TIME ZONE 'UTC'");
+                $row = DB::table('pending_confirmations')
+                    ->where('id', $id)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($row === null || $row->state !== ConfirmationState::Menunggu->value) {
+                    return false;
+                }
+
+                if (CarbonImmutable::parse((string) $row->expires_at, 'UTC')->setTimezone('UTC')->greaterThan($now)) {
+                    return false;
+                }
+
+                $this->expireRow($row, $now);
+
+                return true;
+            });
+
+            if ($didExpire) {
+                $expired++;
+            }
+        }
+
+        return $expired;
+    }
+
+    public function supersede(int $telegramId): ?PendingConfirmation
+    {
+        return DB::transaction(function () use ($telegramId): ?PendingConfirmation {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $row = DB::table('pending_confirmations')
+                ->where('telegram_id', $telegramId)
+                ->where('state', ConfirmationState::Menunggu->value)
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($row === null) {
+                return null;
+            }
+
+            $now = CarbonImmutable::now('UTC');
+            $this->closeRow($row, ConfirmationState::Dipindahkan, $now);
+            $payload = $this->decodePayload($row->payload);
+            $this->materialize(
+                $payload,
+                (int) $row->telegram_id,
+                'menunggu_konfirmasi',
+                'system',
+                (int) $row->parse_result_id,
+            );
+
+            $this->outbox->enqueue(
+                "confirm:{$row->id}:superseded",
+                (int) $row->chat_id,
+                'teks',
+                ['text' => self::SUPERSEDED_NOTICE],
+                (int) $row->telegram_id,
+            );
+
+            return PendingConfirmation::query()->find($row->id);
+        });
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildPayload(Decision $decision, int $parseResultId, int $confirmationId): array
+    {
+        $questions = [];
+
+        foreach ($decision->questions as $question) {
+            $buttons = [];
+
+            foreach ($question->buttons as $button) {
+                $data = preg_replace('/^c:\d+:/', 'c:'.$confirmationId.':', $button['callback_data']);
+
+                if (! is_string($data) || strlen($data) > 64) {
+                    $data = 'c:'.$confirmationId.':ya';
+                }
+
+                $buttons[] = [
+                    'text' => $button['text'],
+                    'callback_data' => $data,
+                ];
+            }
+
+            $questions[] = [
+                'field' => $question->field,
+                'text' => $question->text,
+                'buttons' => $buttons,
+                'priority' => $question->priority,
+            ];
+        }
+
+        return [
+            'jenis' => $decision->entryDraft['jenis'] ?? 'entri',
+            'entry' => $decision->entryDraft,
+            'parse_result_id' => $parseResultId,
+            'reasons' => $decision->reasons,
+            'questions' => $questions,
+            'kind' => $decision->kind,
+            'reminded' => false,
+            'round' => 1,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{0: string, 1: list<list<array{text: string, callback_data: string}>>}
+     */
+    private function questionMessage(Decision $decision, array $payload): array
+    {
+        $texts = [];
+        $buttons = [];
+
+        foreach ($payload['questions'] ?? [] as $question) {
+            if (is_array($question) && is_string($question['text'] ?? null) && $question['text'] !== '') {
+                $texts[] = $question['text'];
+            }
+
+            $questionButtons = is_array($question['buttons'] ?? null) ? $question['buttons'] : [];
+
+            if ($questionButtons !== []) {
+                foreach (array_chunk($questionButtons, 2) as $chunk) {
+                    $buttons[] = array_values($chunk);
+                }
+            }
+        }
+
+        if ($texts === []) {
+            $texts[] = $decision->message ?? 'Konfirmasi entri ini?';
+        }
+
+        if ($buttons === []) {
+            $id = $payload['questions'][0]['buttons'][0]['callback_data'] ?? null;
+            $confirmationId = 0;
+
+            if (is_string($id) && preg_match('/^c:(\d+):/', $id, $match) === 1) {
+                $confirmationId = (int) $match[1];
+            }
+
+            $buttons = [
+                [
+                    ['text' => 'Ya, simpan', 'callback_data' => 'c:'.$confirmationId.':ya'],
+                    ['text' => 'Batal', 'callback_data' => 'c:'.$confirmationId.':batal'],
+                ],
+            ];
+        }
+
+        return [implode("\n", $texts)."\n\n".self::NOTICE, $buttons];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decodePayload(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+
+        if (! is_string($raw) || trim($raw) === '') {
+            return [];
+        }
+
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function canMaterialize(array $payload): bool
+    {
+        $entry = $payload['entry'] ?? null;
+
+        if (! is_array($entry)) {
+            return false;
+        }
+
+        $jenis = $entry['jenis'] ?? $payload['jenis'] ?? null;
+
+        if ($jenis !== 'jadwal') {
+            return false;
+        }
+
+        return is_numeric($entry['client_id'] ?? null) && (int) $entry['client_id'] > 0;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function approvalStatus(array $payload): string
+    {
+        $entry = is_array($payload['entry'] ?? null) ? $payload['entry'] : [];
+        $status = $entry['status'] ?? null;
+
+        if (in_array($status, ['terjadwal', 'tentatif'], true)) {
+            return $status;
+        }
+
+        return (bool) ($entry['tentative'] ?? false) ? 'tentatif' : 'terjadwal';
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>|null
+     */
+    private function materialize(
+        array $payload,
+        int $telegramId,
+        string $status,
+        string $source,
+        ?int $parseResultId,
+    ): ?array {
+        $entry = $payload['entry'] ?? null;
+
+        if (! is_array($entry)) {
+            return null;
+        }
+
+        $jenis = $entry['jenis'] ?? $payload['jenis'] ?? null;
+
+        if ($jenis !== 'jadwal') {
+            return null;
+        }
+
+        if (! is_numeric($entry['client_id'] ?? null) || (int) $entry['client_id'] <= 0) {
+            return null;
+        }
+
+        $actor = $source === 'bot' ? (string) $telegramId : 'system';
+        $schedule = $this->schedules->createFromBot(
+            EntryDraft::fromArray($entry),
+            $status,
+            $source,
+            $parseResultId,
+            $actor,
+        );
+
+        return [
+            'jenis' => 'jadwal',
+            'schedule' => $schedule,
+            'reply' => $this->replies->format($schedule),
+        ];
+    }
+
+    private function closeRow(object $row, ConfirmationState $state, CarbonImmutable $now, ?int $botMessageId = null): void
+    {
+        $changes = [
+            'state' => $state->value,
+            'closed_at' => $now,
+        ];
+
+        if ($botMessageId !== null && (int) $row->bot_message_id === 0 && $botMessageId > 0) {
+            $changes['bot_message_id'] = $botMessageId;
+        }
+
+        $updated = DB::table('pending_confirmations')
+            ->where('id', $row->id)
+            ->where('state', ConfirmationState::Menunggu->value)
+            ->update($changes);
+
+        if ($updated !== 1) {
+            throw new \RuntimeException('Konfirmasi sudah tidak menunggu.');
+        }
+    }
+
+    private function expireRow(object $row, CarbonImmutable $now): void
+    {
+        $this->closeRow($row, ConfirmationState::Kedaluwarsa, $now);
+        $payload = $this->decodePayload($row->payload);
+        $this->materialize(
+            $payload,
+            (int) $row->telegram_id,
+            'menunggu_konfirmasi',
+            'system',
+            (int) $row->parse_result_id,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $materialized
+     */
+    private function enqueueEditSummary(object $row, ?array $materialized, string $result, int $fallbackMessageId): void
+    {
+        $messageId = (int) $row->bot_message_id > 0 ? (int) $row->bot_message_id : $fallbackMessageId;
+
+        if ($messageId <= 0) {
+            return;
+        }
+
+        if ($result === self::RESULT_REJECTED) {
+            $text = 'Konfirmasi dibatalkan. Tidak ada entri yang disimpan.';
+            $buttons = [];
+        } elseif (is_array($materialized['reply'] ?? null)) {
+            $text = (string) $materialized['reply']['text'];
+            $buttons = $materialized['reply']['buttons'];
+        } else {
+            $text = 'Konfirmasi diproses.';
+            $buttons = [];
+        }
+
+        $this->outbox->enqueue(
+            "confirm:{$row->id}:edit",
+            (int) $row->chat_id,
+            'edit',
+            [
+                'message_id' => $messageId,
+                'text' => $text,
+                'buttons' => $buttons,
+            ],
+            (int) $row->telegram_id,
+        );
+    }
+
+    private function remindOnce(object $row): void
+    {
+        $payload = $this->decodePayload($row->payload);
+
+        if ((bool) ($payload['reminded'] ?? false)) {
+            return;
+        }
+
+        $payload['reminded'] = true;
+
+        DB::table('pending_confirmations')
+            ->where('id', $row->id)
+            ->where('state', ConfirmationState::Menunggu->value)
+            ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+        $this->outbox->enqueue(
+            "confirm:{$row->id}:remind",
+            (int) $row->chat_id,
+            'teks',
+            ['text' => 'Balas ya untuk menyimpan atau batal untuk membatalkan.'],
+            (int) $row->telegram_id,
+        );
+    }
+
+    private function answerCallback(IncomingMessage $message, string $result): void
+    {
+        $text = match ($result) {
+            self::RESULT_APPROVED => 'Konfirmasi disimpan.',
+            self::RESULT_REJECTED => 'Konfirmasi ditolak.',
+            self::RESULT_FORBIDDEN => 'Tombol ini bukan milik Anda.',
+            self::RESULT_ANSWERED => 'Jawaban diterima.',
+            self::RESULT_EDIT => 'Silakan kirim data perubahan atau ubah lewat web.',
+            self::RESULT_UNSUPPORTED => 'Fitur ini belum tersedia.',
+            default => self::STALE_TEXT,
+        };
+
+        $callbackQueryId = is_string($message->callback_query_id) && $message->callback_query_id !== ''
+            ? $message->callback_query_id
+            : (string) $message->update_id;
+
+        $this->outbox->enqueue(
+            "answer:cb:{$message->id}",
+            (int) ($message->chat_id ?? 0),
+            'answer_callback',
+            [
+                'callback_query_id' => $callbackQueryId,
+                'text' => $text,
+                'show_alert' => false,
+            ],
+            $message->telegram_id,
+        );
+    }
+
+    private function normalizeText(string $text): string
+    {
+        $normalized = mb_strtolower(trim($text));
+        $normalized = rtrim($normalized, ".!? \t\n\r\0\x0B");
+
+        return $normalized;
+    }
+}

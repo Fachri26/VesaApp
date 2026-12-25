@@ -2,6 +2,7 @@
 
 namespace App\Services\Telegram;
 
+use App\Jobs\ProcessCallbackQuery;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\IncomingMessage;
 use App\Models\TelegramUser;
@@ -77,6 +78,7 @@ final class UpdateIntake
                 'message_id' => $parsed['message_id'],
                 'reply_to_message_id' => $parsed['reply_to_message_id'],
                 'callback_data' => $parsed['callback_data'],
+                'callback_query_id' => $parsed['callback_query_id'],
                 'raw_text' => $rawText,
                 'content_hash' => $rawText !== null ? hash('sha256', $rawText) : null,
                 'status' => 'menunggu',
@@ -91,7 +93,11 @@ final class UpdateIntake
 
             $id = (int) DB::table('pesan_masuk')->where('update_id', $updateId)->value('id');
 
-            ProcessIncomingMessage::dispatch($id)->afterCommit();
+            if ($parsed['update_type'] === 'callback_query') {
+                ProcessCallbackQuery::dispatch($id)->afterCommit();
+            } else {
+                ProcessIncomingMessage::dispatch($id)->afterCommit();
+            }
 
             return IncomingMessage::query()->find($id);
         });
@@ -147,6 +153,7 @@ final class UpdateIntake
      *     message_id: ?int,
      *     reply_to_message_id: ?int,
      *     callback_data: ?string,
+     *     callback_query_id: ?string,
      *     raw_text: ?string
      * }|null
      */
@@ -174,6 +181,7 @@ final class UpdateIntake
                 'message_id' => $this->intId($message['message_id'] ?? null),
                 'reply_to_message_id' => $this->intId($reply['message_id'] ?? null),
                 'callback_data' => null,
+                'callback_query_id' => null,
                 'raw_text' => $text,
             ];
         }
@@ -202,6 +210,7 @@ final class UpdateIntake
                 'message_id' => $this->intId($callbackMessage['message_id'] ?? null),
                 'reply_to_message_id' => $this->intId($reply['message_id'] ?? null),
                 'callback_data' => $callbackData,
+                'callback_query_id' => $this->stringId($callback['id'] ?? null),
                 'raw_text' => null,
             ];
         }
@@ -220,8 +229,18 @@ final class UpdateIntake
             'message_id' => null,
             'reply_to_message_id' => null,
             'callback_data' => null,
+            'callback_query_id' => null,
             'raw_text' => null,
         ];
+    }
+
+    private function stringId(mixed $value): ?string
+    {
+        if (is_string($value) && $value !== '' && strlen($value) <= 128) {
+            return $value;
+        }
+
+        return null;
     }
 
     /**
