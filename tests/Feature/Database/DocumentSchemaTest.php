@@ -119,7 +119,7 @@ class DocumentSchemaTest extends TestCase
     public function test_payments_dan_receipt_payments_menegakkan_relasi_dan_pembalikan_unik(): void
     {
         $client = Client::factory()->create();
-        $invoice = Document::factory()->terkirim()->create(['client_id' => $client->id]);
+        $invoice = Document::factory()->terkirim()->create(['client_id' => $client->id, 'total' => 575000]);
         $receipt = Document::factory()->receipt()->create(['client_id' => $client->id]);
 
         $this->assertQueryFails(fn () => $this->insertPayment(['invoice_id' => null, 'category' => null]));
@@ -133,6 +133,8 @@ class DocumentSchemaTest extends TestCase
 
         $direct = Payment::factory()->create(['category' => 'servis_langsung']);
         $this->assertNull($direct->invoice_id);
+
+        DB::statement("SELECT public.fn_document_add_grant(NULL, 'pembayaran', 'uji', 'fixture', NULL)");
 
         $this->insertPayment([
             'invoice_id' => null,
@@ -179,6 +181,7 @@ class DocumentSchemaTest extends TestCase
     public function test_snapshot_unik_per_versi_dan_item_menjaga_fk_pengeluaran(): void
     {
         $document = Document::factory()->create();
+        DB::statement("SELECT public.fn_document_add_grant(?, 'finalisasi', 'uji', 'fixture', NULL)", [$document->id]);
         $snapshot = DocumentSnapshot::factory()->create(['document_id' => $document->id, 'version' => 1]);
 
         $this->assertSame(['contoh' => 'data'], $snapshot->fresh()->data);

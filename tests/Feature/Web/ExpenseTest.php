@@ -232,8 +232,15 @@ class ExpenseTest extends TestCase
         $admin = $this->admin();
         $client = Client::factory()->create();
         $category = ExpenseCategory::factory()->create(['name' => 'sparepart']);
-        $invoice = Document::factory()->terkirim()->create(['client_id' => $client->id]);
+        $invoice = Document::factory()->create(['client_id' => $client->id]);
         $item = DocumentItem::factory()->create(['document_id' => $invoice->id]);
+        DB::transaction(function () use ($invoice): void {
+            $number = DB::selectOne('SELECT public.fn_document_allocate_number(?, ?) AS number', [$invoice->id, 'uji'])->number;
+            DB::select(
+                'SELECT public.fn_document_finalize(?, ?, CAST(? AS jsonb), ?, ?)',
+                [$invoice->id, $number, '{}', null, 'uji'],
+            );
+        });
         $expense = Expense::factory()->create([
             'category_id' => $category->id,
             'client_id' => $client->id,
