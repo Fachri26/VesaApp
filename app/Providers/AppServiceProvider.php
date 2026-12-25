@@ -10,6 +10,8 @@ use App\Policies\DocumentPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Conflicts\Handlers\K5Handler;
+use App\Services\Documents\Pdf\DocumentPdfRenderer;
+use App\Services\Documents\Pdf\DompdfRenderer;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Telegram\TelegramBotFactory;
 use App\Services\Messaging\Telegram\TelegramChannel;
@@ -42,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
         ));
 
         $this->app->bind(MessagePipeline::class, NullMessagePipeline::class);
+        $this->app->bind(DocumentPdfRenderer::class, DompdfRenderer::class);
 
         $this->app->bind(AiParser::class, function ($app) {
             $provider = (string) config('ai.provider', 'gemini');
