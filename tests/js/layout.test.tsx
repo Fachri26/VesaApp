@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const postMock = vi.fn();
+
+vi.mock('@inertiajs/react', () => ({
+    Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
+        <a href={href} {...rest}>
+            {children}
+        </a>
+    ),
+    router: { post: (...args: unknown[]) => postMock(...args) },
+}));
+
+import AppLayout, { MENU_ITEMS } from '../../resources/js/Layouts/AppLayout';
+import AuthLayout from '../../resources/js/Layouts/AuthLayout';
+
+describe('AppLayout', () => {
+    beforeEach(() => {
+        postMock.mockReset();
+    });
+
+    it('memakai urutan menu PRD dan hanya Beranda yang tertaut', () => {
+        expect(MENU_ITEMS.map((item) => item.label)).toEqual([
+            'Beranda',
+            'Jadwal',
+            'Perlu ditinjau',
+            'Pengeluaran',
+            'Klien',
+            'Dokumen',
+            'Piutang',
+            'Rekap kas',
+            'Unit',
+            'Pengaturan',
+        ]);
+
+        render(
+            <AppLayout reviewCount={0} currentPath="/beranda">
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        const nav = screen.getByRole('complementary', { name: 'Navigasi utama' });
+        expect(nav.className).toContain('w-60');
+        expect(nav.className).toContain('bg-surface');
+        expect(nav.className).toContain('hidden');
+        expect(nav.className).toContain('md:flex');
+
+        const links = Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href'));
+        expect(links).toEqual(['/beranda']);
+
+        const disabled = nav.querySelectorAll('[aria-disabled="true"]');
+        expect(disabled).toHaveLength(9);
+
+        const active = screen.getByRole('link', { name: 'Beranda' });
+        expect(active).toHaveAttribute('aria-current', 'page');
+        expect(active.className).toContain('bg-primary-soft');
+
+        const main = screen.getByRole('main');
+        expect(main.className).toContain('p-4');
+        expect(main.className).toContain('md:p-6');
+        expect(main.firstElementChild?.className).toContain('max-w-[1200px]');
+    });
+
+    it('menampilkan badge jumlah Perlu ditinjau dari shared props', () => {
+        render(
+            <AppLayout reviewCount={4} currentPath="/beranda">
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        const review = screen.getByText('Perlu ditinjau').closest('li');
+        expect(review?.textContent).toContain('4');
+        expect(review?.querySelector('.tabular-nums')?.textContent).toBe('4');
+    });
+
+    it('melipat sidebar menjadi menu lipat di HP', () => {
+        render(
+            <AppLayout reviewCount={0} currentPath="/beranda">
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        const toggle = screen.getByRole('button', { name: 'Buka menu' });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(toggle.className).toContain('min-h-[44px]');
+
+        const sidebar = document.getElementById('sidebar-admin');
+        expect(sidebar?.className).toContain('hidden');
+
+        fireEvent.click(toggle);
+        expect(sidebar?.className).toContain('flex');
+        expect(screen.getAllByRole('button', { name: 'Tutup menu', hidden: true }).length).toBeGreaterThanOrEqual(1);
+    });
+
+    it('menyediakan tombol keluar', () => {
+        render(
+            <AppLayout
+                reviewCount={0}
+                currentPath="/beranda"
+                user={{ id: 1, name: 'Admin Uji', email: 'admin@contoh.test', role: 'admin' }}
+            >
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Keluar' }));
+        expect(postMock).toHaveBeenCalledWith('/logout');
+    });
+});
+
+describe('AuthLayout', () => {
+    it('menampilkan kartu login di tengah dengan nama VesaApp', () => {
+        const { container } = render(
+            <AuthLayout>
+                <button type="button">Masuk dengan Google</button>
+            </AuthLayout>,
+        );
+
+        const main = screen.getByRole('main');
+        expect(main.className).toContain('min-h-screen');
+        expect(main.className).toContain('items-center');
+        expect(main.className).toContain('justify-center');
+        expect(screen.getByText('VesaApp')).toBeInTheDocument();
+        expect(container.querySelector('section')?.className).toContain('max-w-sm');
+        expect(screen.getByRole('button', { name: 'Masuk dengan Google' })).toBeInTheDocument();
+    });
+});

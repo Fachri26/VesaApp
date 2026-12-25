@@ -1,3 +1,94 @@
 @import 'tailwindcss';
 
-@source '../../resources/js/**/*.jsx';
+@source '../../resources/js/**/*.{jsx,tsx}';
+
+@theme {
+    --color-background: #fcfaf7;
+    --color-surface: #ffffff;
+    --color-surface-muted: #f3f1ee;
+    --color-text: #2f2a26;
+    --color-text-muted: #6b635b;
+    --color-outline: #e3e0dd;
+    --color-outline-input: #8a8178;
+    --color-primary: #b84c00;
+    --color-primary-hover: #963e00;
+    --color-primary-soft: #fff1e6;
+    --color-on-primary: #ffffff;
+    --color-accent: #7cc7f0;
+    --color-accent-soft: #e6f4fd;
+    --color-accent-strong: #075985;
+    --color-highlight: #fe6e00;
+    --color-success-bg: #dcfce7;
+    --color-success-fg: #166534;
+    --color-warning-bg: #fef9c3;
+    --color-warning-fg: #854d0e;
+    --color-danger-bg: #fee2e2;
+    --color-danger-fg: #991b1b;
+    --color-danger-solid: #b91c1c;
+    --color-info-bg: #dbeafe;
+    --color-info-fg: #1e40af;
+    --color-neutral-bg: #f3f4f6;
+    --color-neutral-fg: #374151;
+    --color-sidebar: #2f2a26;
+
+    --font-sans: ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, Menlo, Consolas, monospace;
+
+    --text-page-title: 1.5rem;
+    --text-page-title--line-height: 2rem;
+    --text-page-title--font-weight: 700;
+    --text-section-title: 1.125rem;
+    --text-section-title--line-height: 1.75rem;
+    --text-section-title--font-weight: 600;
+    --text-body: 1rem;
+    --text-body--line-height: 1.5rem;
+    --text-table: 0.875rem;
+    --text-table--line-height: 1.25rem;
+    --text-label: 0.875rem;
+    --text-label--line-height: 1.25rem;
+    --text-label--font-weight: 500;
+
+    --radius-control: 8px;
+    --radius-card: 12px;
+    --radius-pill: 9999px;
+
+    --spacing-xs: 4px;
+    --spacing-sm: 8px;
+    --spacing-md: 12px;
+    --spacing-lg: 16px;
+    --spacing-xl: 24px;
+    --spacing-2xl: 32px;
+}
+
+:root {
+    color-scheme: light;
+}
+
+@layer base {
+    html {
+        background-color: var(--color-background);
+        color: var(--color-text);
+        font-family: var(--font-sans);
+    }
+
+    body {
+        margin: 0;
+        min-height: 100vh;
+        background-color: var(--color-background);
+        color: var(--color-text);
+        font-size: var(--text-body);
+        line-height: var(--text-body--line-height);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--color-primary);
+        outline-offset: 2px;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+        font: inherit;
+    }
+}

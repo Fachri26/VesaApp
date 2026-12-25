@@ -20,4 +20,8 @@ export default defineConfig({
             ignored: ['**/storage/framework/views/**'],
         },
     },
+    test: {
+        environment: 'node',
+        setupFiles: ['./tests/js/setup.ts'],
+    },
 });
