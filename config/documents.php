@@ -27,4 +27,10 @@ return [
     'font_family' => 'DejaVu Sans',
 
     'asset_max_bytes' => 1_048_576,
+
+    /*
+    | Catatan bea meterai kwitansi (FR-DK-09): teks konstanta yang mudah
+    | diubah pemilik, tanpa perhitungan atau ambang otomatis di kode.
+    */
+    'receipt_stamp_note' => 'Bea meterai mengikuti ketentuan yang berlaku.',
 ];

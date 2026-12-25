@@ -392,6 +392,7 @@ final class PdfPayloadBuilder
             'amount_text' => $this->money($amount),
             'terbilang' => $this->terbilang->toRupiah($amount),
             'date_text' => $this->formatDate($receipt['issued_on'] ?? ($document['issued_on'] ?? null)),
+            'stamp_note' => $this->stringOrNull($receipt['stamp_note'] ?? null) ?? DocumentLabels::receiptStampNote(),
             'payments' => $payments,
         ];
     }

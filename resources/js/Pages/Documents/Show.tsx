@@ -7,6 +7,8 @@ import OverpaymentDialog from '../../Components/Payments/OverpaymentDialog';
 import PaymentForm from '../../Components/Payments/PaymentForm';
 import type { PaymentFormPayload } from '../../Components/Payments/PaymentForm';
 import PaymentTimeline from '../../Components/Payments/PaymentTimeline';
+import ReceiptFromPaymentsDialog from '../../Components/Payments/ReceiptFromPaymentsDialog';
+import type { ReceiptablePayment } from '../../Components/Payments/ReceiptFromPaymentsDialog';
 import StatusBadge from '../../Components/StatusBadge';
 import Toast from '../../Components/Toast';
 import { formatJamWib, formatRupiah, formatTanggal, formatTanggalTabel } from '../../lib/format';
@@ -31,6 +33,10 @@ interface DocumentData {
     can_cancel?: boolean;
     can_delete: boolean;
     can_convert: boolean;
+    receipt_details?: { payer_name: string | null; category: string | null; method: string | null } | null;
+    has_linked_payments?: boolean;
+    has_reversed_payment?: boolean;
+    payment_warning?: string | null;
     subject: string | null;
     job_location: string | null;
     issued_on: string | null;
@@ -84,6 +90,23 @@ interface PaymentRow {
     reversal: { id: number; paid_on: string; notes: string | null; created_at: string | null } | null;
 }
 
+interface ReceiptPaymentRow {
+    id: number;
+    paid_on: string;
+    amount: number;
+    method: string;
+    category: string | null;
+    notes: string | null;
+    is_overpayment: boolean;
+    is_reversal: boolean;
+    reversed: boolean;
+    label: string;
+    invoice_id: number | null;
+    invoice_number: string | null;
+    created_at: string | null;
+    reversal: { id: number; paid_on: string; notes: string | null; created_at: string | null } | null;
+}
+
 interface VersionRow {
     version: number;
     label: string;
@@ -97,6 +120,8 @@ interface Props extends PageProps {
     items: ItemRow[];
     totals: { subtotal: number; discount: number; tax: number; total: number };
     payments: PaymentRow[];
+    receipt_payments?: ReceiptPaymentRow[];
+    receiptable_payments?: ReceiptablePayment[];
     payment_summary: {
         net: number;
         remaining: number;
@@ -115,6 +140,25 @@ const TYPE_LABEL: Record<string, string> = {
     quote: 'penawaran',
     receipt: 'kwitansi',
 };
+
+const RECEIPT_CATEGORY_LABEL: Record<string, string> = {
+    penjualan_langsung: 'Penjualan langsung',
+    servis_langsung: 'Servis langsung',
+};
+
+const METHOD_LABEL: Record<string, string> = {
+    tunai: 'Tunai',
+    transfer: 'Transfer bank',
+    lainnya: 'Lainnya',
+};
+
+function paymentMethodLabel(method: string | null | undefined): string {
+    if (!method) {
+        return '-';
+    }
+
+    return METHOD_LABEL[method] ?? method;
+}
 
 function LockIcon() {
     return (
@@ -148,7 +192,20 @@ function formatTimestamp(value: string | null): string {
 
 export default function DocumentShow() {
     const page = usePage<Props>();
-    const { auth, nav, document, items, totals, payments, payment_summary, versions, next_number, download_url } = page.props;
+    const {
+        auth,
+        nav,
+        document,
+        items,
+        totals,
+        payments,
+        receipt_payments = [],
+        receiptable_payments = [],
+        payment_summary,
+        versions,
+        next_number,
+        download_url,
+    } = page.props;
     const flash = (page as unknown as { flash?: Record<string, unknown> }).flash;
     const errors = page.props.errors as Record<string, string> | undefined;
     const flashStatus = typeof flash?.status === 'string' ? flash.status : null;
@@ -172,10 +229,15 @@ export default function DocumentShow() {
     const [cancelOpen, setCancelOpen] = useState(false);
     const [cancelling, setCancelling] = useState(false);
     const [markingWaiting, setMarkingWaiting] = useState(false);
+    const [finalizeSimilarMessage, setFinalizeSimilarMessage] = useState<string | null>(null);
+    const [receiptDialogOpen, setReceiptDialogOpen] = useState(false);
+    const [receiptProcessing, setReceiptProcessing] = useState(false);
+    const [receiptServerErrors, setReceiptServerErrors] = useState<Record<string, string>>({});
 
     const typeLabel = TYPE_LABEL[document.type] ?? 'dokumen';
     const typeTitle = typeLabel.charAt(0).toUpperCase() + typeLabel.slice(1);
     const isInvoice = document.type === 'invoice';
+    const isReceipt = document.type === 'receipt';
     const isRefinalize = document.is_unlocked;
     const actionLabel = isRefinalize ? 'Finalkan ulang' : 'Finalkan';
     const canUnlock = !document.is_draft && !document.is_unlocked && (document.can_unlock ?? true);
@@ -195,6 +257,10 @@ export default function DocumentShow() {
             (!document.is_unlocked &&
                 (document.status === 'Terkirim' || document.status === 'Menunggu Cair') &&
                 payment_summary.net === 0));
+    const canCancelReceipt =
+        isReceipt && !document.is_draft && (document.can_cancel ?? (!document.is_unlocked && document.status === 'Terbit'));
+    const canCancelDocument = isInvoice ? canCancelInvoice : canCancelReceipt;
+    const canCreateReceipt = isInvoice && document.status !== 'Dibatalkan' && receiptable_payments.length > 0;
     const canReversePayments = isInvoice && document.status !== 'Dibatalkan';
     const sisaDisplay = payment_summary.sisa ?? String(payment_summary.remaining ?? 0);
     const kreditDisplay = payment_summary.kredit ?? String(payment_summary.overpaid ?? 0);
@@ -304,7 +370,9 @@ export default function DocumentShow() {
                         message:
                             serverErrors.reason ??
                             serverErrors.document ??
-                            'Invoice gagal dibatalkan. Silakan coba lagi.',
+                            (isReceipt
+                                ? 'Kwitansi gagal dibatalkan. Silakan coba lagi.'
+                                : 'Invoice gagal dibatalkan. Silakan coba lagi.'),
                         tone: 'danger',
                     });
                 },
@@ -313,6 +381,29 @@ export default function DocumentShow() {
                 },
             },
         );
+    };
+
+    const submitReceiptFromPayments = (payload: {
+        payment_ids: number[];
+        issued_on: string;
+        subject: string;
+        notes: string;
+    }) => {
+        setReceiptProcessing(true);
+        setReceiptServerErrors({});
+
+        router.post(`/dokumen/${document.id}/kwitansi-dari-pembayaran`, payload, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setReceiptDialogOpen(false);
+            },
+            onError: (serverErrors) => {
+                setReceiptServerErrors(serverErrors as Record<string, string>);
+            },
+            onFinish: () => {
+                setReceiptProcessing(false);
+            },
+        });
     };
 
     const submitMarkWaiting = () => {
@@ -395,22 +486,36 @@ export default function DocumentShow() {
         );
     };
 
-    const submitFinalize = () => {
+    const submitFinalize = (confirmSimilar = false) => {
         setProcessing(true);
         setToast(null);
 
+        const endpoint = isReceipt ? `/dokumen/kwitansi/${document.id}/finalkan` : `/dokumen/${document.id}/finalkan`;
+
         router.post(
-            `/dokumen/${document.id}/finalkan`,
-            {},
+            endpoint,
+            confirmSimilar ? { confirm_similar: true } : {},
             {
                 preserveScroll: true,
                 onSuccess: () => {
                     setConfirmOpen(false);
+                    setFinalizeSimilarMessage(null);
                 },
                 onError: (serverErrors) => {
+                    const failure = serverErrors as Record<string, string>;
+
+                    if (failure.similar) {
+                        setConfirmOpen(false);
+                        setFinalizeSimilarMessage(failure.similar);
+                        return;
+                    }
+
                     setConfirmOpen(false);
                     setToast({
-                        message: serverErrors.document ?? 'Dokumen gagal difinalkan. Silakan coba lagi.',
+                        message:
+                            failure.document ??
+                            failure.payment ??
+                            'Dokumen gagal difinalkan. Silakan coba lagi.',
                         tone: 'danger',
                     });
                 },
@@ -476,7 +581,11 @@ export default function DocumentShow() {
                 <div className="flex flex-wrap items-center gap-2">
                     {document.can_edit ? (
                         <Link
-                            href={`/dokumen/${document.id}/ubah`}
+                            href={
+                                document.type === 'receipt'
+                                    ? `/dokumen/kwitansi/${document.id}/ubah`
+                                    : `/dokumen/${document.id}/ubah`
+                            }
                             className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-outline-input bg-surface px-4 text-label text-text transition-colors duration-150 hover:bg-surface-muted"
                         >
                             {document.is_unlocked ? 'Ubah dokumen' : 'Ubah draft'}
@@ -492,6 +601,12 @@ export default function DocumentShow() {
                     {canRecordPayment ? (
                         <Button onClick={() => setPaymentOpen(true)} disabled={paymentProcessing}>
                             Catat pembayaran
+                        </Button>
+                    ) : null}
+
+                    {canCreateReceipt ? (
+                        <Button variant="secondary" onClick={() => setReceiptDialogOpen(true)} disabled={receiptProcessing}>
+                            Buat kwitansi
                         </Button>
                     ) : null}
 
@@ -531,26 +646,37 @@ export default function DocumentShow() {
                         </Button>
                     ) : null}
 
-                    {isInvoice && !document.is_draft ? (
+                    {!document.is_draft && (isInvoice || isReceipt) ? (
                         <Button
                             variant="danger"
-                            disabled={!canCancelInvoice}
+                            disabled={!canCancelDocument}
                             title={
-                                canCancelInvoice
+                                canCancelDocument
                                     ? undefined
-                                    : 'Invoice hanya dapat dibatalkan bila berstatus Terkirim atau Menunggu Cair dan belum ada pembayaran bersih.'
+                                    : isReceipt
+                                      ? 'Kwitansi hanya dapat dibatalkan bila berstatus Terbit dan tidak sedang dibuka kuncinya.'
+                                      : 'Invoice hanya dapat dibatalkan bila berstatus Terkirim atau Menunggu Cair dan belum ada pembayaran bersih.'
                             }
                             onClick={() => {
-                                if (canCancelInvoice) {
+                                if (canCancelDocument) {
                                     setCancelOpen(true);
                                 }
                             }}
                         >
-                            Batalkan invoice
+                            {isReceipt ? 'Batalkan kwitansi' : 'Batalkan invoice'}
                         </Button>
                     ) : null}
                 </div>
             </header>
+
+            {isReceipt && document.payment_warning ? (
+                <div
+                    role="alert"
+                    className="mb-6 rounded-card border border-danger-fg/30 bg-danger-bg p-4 text-sm text-danger-fg"
+                >
+                    {document.payment_warning}
+                </div>
+            ) : null}
 
             {document.is_unlocked ? (
                 <div
@@ -573,6 +699,34 @@ export default function DocumentShow() {
                 <div className="flex flex-col gap-6 lg:col-span-2">
                     <section className="rounded-card border border-outline bg-surface p-5">
                         <h2 className="mb-4 text-section-title text-text">Rincian {typeLabel}</h2>
+
+                        {isReceipt ? (
+                            <dl className="mb-4 grid grid-cols-1 gap-3 rounded-control bg-surface-muted p-4 text-sm sm:grid-cols-3">
+                                <div>
+                                    <dt className="text-xs text-text-muted">Terima dari</dt>
+                                    <dd className="font-medium text-text">
+                                        {document.receipt_details?.payer_name ?? document.client?.name ?? '-'}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-text-muted">Kategori</dt>
+                                    <dd className="font-medium text-text">
+                                        {document.receipt_details?.category
+                                            ? (RECEIPT_CATEGORY_LABEL[document.receipt_details.category] ??
+                                              document.receipt_details.category)
+                                            : '-'}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-text-muted">Metode pembayaran</dt>
+                                    <dd className="font-medium text-text">
+                                        {paymentMethodLabel(document.receipt_details?.method)}
+                                    </dd>
+                                </div>
+                            </dl>
+                        ) : null}
+
+                        {!isReceipt || items.length > 0 ? (
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
                                 <thead>
@@ -602,6 +756,7 @@ export default function DocumentShow() {
                                 </tbody>
                             </table>
                         </div>
+                        ) : null}
 
                         <dl className="mt-4 space-y-2 text-sm">
                             <div className="flex items-center justify-between gap-4">
@@ -630,6 +785,59 @@ export default function DocumentShow() {
                             ) : null}
                         </dl>
                     </section>
+
+                    {isReceipt ? (
+                        <section className="rounded-card border border-outline bg-surface p-5">
+                            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="text-section-title text-text">Pembayaran dirujuk</h2>
+                                <p className="text-xs text-text-muted">
+                                    {receipt_payments.length} pembayaran tercatat
+                                </p>
+                            </div>
+
+                            {document.payment_warning ? (
+                                <p role="alert" className="mb-4 rounded-control border border-danger-fg/30 bg-danger-bg p-3 text-sm text-danger-fg">
+                                    {document.payment_warning}
+                                </p>
+                            ) : null}
+
+                            {receipt_payments.length === 0 ? (
+                                <p className="text-sm text-text-muted">
+                                    Kwitansi ini tidak merujuk pembayaran tercatat (kwitansi lama atau dibatalkan).
+                                </p>
+                            ) : (
+                                <ul className="flex flex-col gap-3">
+                                    {receipt_payments.map((payment) => (
+                                        <li key={payment.id} className="border-b border-outline/60 pb-3 text-sm last:border-b-0 last:pb-0">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="font-medium text-text">
+                                                    {formatRupiah(payment.amount)} &middot; {payment.label}
+                                                </span>
+                                                <span className="text-text-muted">{formatTanggalTabel(payment.paid_on)}</span>
+                                            </div>
+                                            <p className="mt-1 text-xs text-text-muted">
+                                                {paymentMethodLabel(payment.method)}
+                                                {payment.invoice_number ? ` \u00b7 Invoice ${payment.invoice_number}` : ''}
+                                                {payment.notes ? ` \u00b7 ${payment.notes}` : ''}
+                                            </p>
+                                            {payment.reversed ? (
+                                                <p className="mt-1 text-xs font-medium text-danger-fg">
+                                                    Pembayaran telah dibalik
+                                                    {payment.reversal ? ` pada ${formatTanggalTabel(payment.reversal.paid_on)}` : ''}
+                                                    {payment.reversal?.notes ? `: ${payment.reversal.notes}` : ''}
+                                                </p>
+                                            ) : null}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+
+                            <p className="mt-4 border-t border-outline pt-3 text-xs text-text-muted">
+                                Pembatalan kwitansi tidak membalik pembayaran. Bila dana dikembalikan, balikkan pembayaran
+                                lewat halaman invoice terkait; kwitansi tetap berlaku sebagai dokumen historis.
+                            </p>
+                        </section>
+                    ) : null}
 
                     {isInvoice ? (
                         <section className="rounded-card border border-outline bg-surface p-5">
@@ -761,7 +969,7 @@ export default function DocumentShow() {
                     description={dialogDescription}
                     confirmLabel={dialogConfirmLabel}
                     processing={processing}
-                    onConfirm={submitFinalize}
+                    onConfirm={() => submitFinalize(false)}
                     onCancel={() => {
                         if (!processing) {
                             setConfirmOpen(false);
@@ -838,7 +1046,7 @@ export default function DocumentShow() {
                 <ConfirmDialog
                     open={replaceOpen}
                     title={`Ganti ${typeLabel} ini dengan dokumen baru?`}
-                    description={`Dokumen baru dibuat sebagai Draft salinan isi tanpa nomor. ${document.display_number} milik ${document.client?.name ?? 'klien'} senilai ${formatRupiah(document.total)} akan ditandai ${document.type === 'quote' ? 'Ditolak' : 'Dibatalkan'} dan tetap tersimpan.`}
+                    description={`Dokumen baru dibuat sebagai Draft salinan isi tanpa nomor. ${document.display_number} milik ${document.client?.name ?? document.receipt_details?.payer_name ?? 'klien'} senilai ${formatRupiah(document.total)} akan ditandai ${document.type === 'quote' ? 'Ditolak' : 'Dibatalkan'} dan tetap tersimpan.`}
                     confirmLabel="Ya, ganti dengan dokumen baru"
                     variant="danger"
                     processing={replacing}
@@ -932,12 +1140,16 @@ export default function DocumentShow() {
                 }}
             />
 
-            {isInvoice && !document.is_draft ? (
+            {!document.is_draft && (isInvoice || isReceipt) ? (
                 <ConfirmDialog
                     open={cancelOpen}
-                    title="Batalkan invoice ini?"
-                    description={`Invoice ${document.display_number} akan ditandai Dibatalkan. Nomor dan dokumen tetap tersimpan.`}
-                    confirmLabel="Ya, batalkan invoice"
+                    title={isReceipt ? 'Batalkan kwitansi ini?' : 'Batalkan invoice ini?'}
+                    description={
+                        isReceipt
+                            ? `Kwitansi ${document.display_number} akan ditandai Dibatalkan. Nomor dan dokumen tetap tersimpan. Pembayaran yang dirujuk tidak dibalik otomatis; balikkan pembayaran secara terpisah bila dana dikembalikan.`
+                            : `Invoice ${document.display_number} akan ditandai Dibatalkan. Nomor dan dokumen tetap tersimpan.`
+                    }
+                    confirmLabel={isReceipt ? 'Ya, batalkan kwitansi' : 'Ya, batalkan invoice'}
                     variant="danger"
                     processing={cancelling}
                     requireReason
@@ -951,6 +1163,37 @@ export default function DocumentShow() {
                     }}
                 />
             ) : null}
+
+            <ConfirmDialog
+                open={finalizeSimilarMessage !== null}
+                title="Pembayaran mirip terdeteksi"
+                description={finalizeSimilarMessage ?? ''}
+                confirmLabel="Tetap simpan"
+                cancelLabel="Batal"
+                processing={processing}
+                onConfirm={() => submitFinalize(true)}
+                onCancel={() => {
+                    if (!processing) {
+                        setFinalizeSimilarMessage(null);
+                    }
+                }}
+            />
+
+            <ReceiptFromPaymentsDialog
+                open={receiptDialogOpen}
+                invoiceNumber={document.number}
+                payments={receiptable_payments}
+                defaultIssuedOn={today}
+                processing={receiptProcessing}
+                serverErrors={receiptServerErrors}
+                onCancel={() => {
+                    if (!receiptProcessing) {
+                        setReceiptDialogOpen(false);
+                        setReceiptServerErrors({});
+                    }
+                }}
+                onSubmit={submitReceiptFromPayments}
+            />
 
             <Toast
                 message={toast?.message ?? flashWarning ?? flashStatus ?? errors?.document ?? errors?.reason ?? null}

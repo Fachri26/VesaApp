@@ -15,6 +15,7 @@ use App\Services\Audit\VersionMismatchException;
 use App\Services\Business\BusinessProfileService;
 use App\Services\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -22,6 +23,8 @@ use OverflowException;
 
 class DocumentDraftService
 {
+    private const RECEIPT_CATEGORIES = ['penjualan_langsung', 'servis_langsung'];
+
     public function __construct(
         private readonly EntryVersionService $versions,
         private readonly AuditLogger $audit,
@@ -38,44 +41,49 @@ class DocumentDraftService
     public function create(array $data, User $actor): Document
     {
         $type = (string) $data['type'];
-        $items = $this->normalizeItems($data['items'] ?? []);
-        $discount = (int) ($data['discount'] ?? 0);
-        $totals = $this->calculateTotals($items, $discount);
-        $isInvoice = $type === DocumentType::Invoice->value;
         $profile = $this->profiles->profile();
 
-        $attributes = [
-            'type' => $type,
-            'number' => null,
-            'client_id' => (int) $data['client_id'],
-            'contact_id' => $this->nullableId($data['contact_id'] ?? null),
-            'schedule_id' => $this->nullableId($data['schedule_id'] ?? null),
-            'source_quote_id' => null,
-            'subject' => $this->nullableString($data['subject'] ?? null),
-            'job_location' => $this->nullableString($data['job_location'] ?? null),
-            'issued_on' => (string) $data['issued_on'],
-            'due_on' => $isInvoice ? (string) $data['due_on'] : null,
-            'discount' => $discount,
-            'tax_percent' => '0',
-            'total' => $totals->total,
-            'status' => DocumentStatus::Draft->value,
-            'version' => 1,
-            'work_completed_on' => $isInvoice ? (string) $data['work_completed_on'] : null,
-            'valid_until' => $isInvoice ? null : (string) $data['valid_until'],
-            'estimated_days' => $isInvoice ? null : $this->nullableString($data['estimated_days'] ?? null),
-            'payment_terms' => $isInvoice
-                ? null
-                : $this->defaultedText($data, 'payment_terms', $profile->default_payment_terms),
-            'warranty' => $isInvoice
-                ? null
-                : $this->defaultedText($data, 'warranty', $profile->default_warranty),
-            'notes' => $this->defaultedText($data, 'notes', $profile->default_payment_terms),
-            'unlocked_at' => null,
-            'unlocked_by' => null,
-        ];
-
-        return DB::transaction(function () use ($attributes, $items, $actor): Document {
+        return DB::transaction(function () use ($data, $type, $profile, $actor): Document {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
+
+            if ($type === DocumentType::Receipt->value) {
+                return $this->createReceipt($data, $actor, $profile);
+            }
+
+            $items = $this->normalizeItems($data['items'] ?? []);
+            $discount = (int) ($data['discount'] ?? 0);
+            $totals = $this->calculateTotals($items, $discount);
+            $isInvoice = $type === DocumentType::Invoice->value;
+
+            $attributes = [
+                'type' => $type,
+                'number' => null,
+                'client_id' => (int) $data['client_id'],
+                'contact_id' => $this->nullableId($data['contact_id'] ?? null),
+                'schedule_id' => $this->nullableId($data['schedule_id'] ?? null),
+                'source_quote_id' => null,
+                'subject' => $this->nullableString($data['subject'] ?? null),
+                'job_location' => $this->nullableString($data['job_location'] ?? null),
+                'issued_on' => (string) $data['issued_on'],
+                'due_on' => $isInvoice ? (string) $data['due_on'] : null,
+                'discount' => $discount,
+                'tax_percent' => '0',
+                'total' => $totals->total,
+                'status' => DocumentStatus::Draft->value,
+                'version' => 1,
+                'work_completed_on' => $isInvoice ? (string) $data['work_completed_on'] : null,
+                'valid_until' => $isInvoice ? null : (string) $data['valid_until'],
+                'estimated_days' => $isInvoice ? null : $this->nullableString($data['estimated_days'] ?? null),
+                'payment_terms' => $isInvoice
+                    ? null
+                    : $this->defaultedText($data, 'payment_terms', $profile->default_payment_terms),
+                'warranty' => $isInvoice
+                    ? null
+                    : $this->defaultedText($data, 'warranty', $profile->default_warranty),
+                'notes' => $this->defaultedText($data, 'notes', $profile->default_payment_terms),
+                'unlocked_at' => null,
+                'unlocked_by' => null,
+            ];
 
             $document = new Document($attributes);
             $document->version = 1;
@@ -105,11 +113,8 @@ class DocumentDraftService
     public function update(Document $document, array $data, User $actor): Document
     {
         $expectedVersion = (int) $data['version'];
-        $items = $this->normalizeItems($data['items'] ?? []);
-        $discount = (int) ($data['discount'] ?? 0);
-        $totals = $this->calculateTotals($items, $discount);
 
-        return DB::transaction(function () use ($document, $data, $expectedVersion, $items, $discount, $totals, $actor): Document {
+        return DB::transaction(function () use ($document, $data, $expectedVersion, $actor): Document {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
 
             $locked = Document::query()->whereKey($document->getKey())->lockForUpdate()->first();
@@ -140,6 +145,14 @@ class DocumentDraftService
             }
 
             $before = $this->snapshot($this->loadDocument((int) $locked->id));
+
+            if ($locked->type === DocumentType::Receipt) {
+                return $this->updateReceipt($locked, $data, $currentVersion, $actor, $before);
+            }
+
+            $items = $this->normalizeItems($data['items'] ?? []);
+            $discount = (int) ($data['discount'] ?? 0);
+            $totals = $this->calculateTotals($items, $discount);
             $isInvoice = $locked->type === DocumentType::Invoice;
 
             $changes = [
@@ -172,20 +185,7 @@ class DocumentDraftService
 
             $this->syncItems($locked, $items);
 
-            $fresh = $this->loadDocument((int) $locked->id);
-            $after = $this->snapshot($fresh);
-            $diff = $this->diff($before, $after);
-
-            $this->versions->record($fresh, $currentVersion + 1, 'admin', null, $after);
-            $this->audit->log(
-                $actor->email,
-                'document.updated',
-                $diff,
-                'document',
-                (int) $fresh->id,
-            );
-
-            return $fresh;
+            return $this->finishUpdate($locked, $currentVersion, $actor, $before);
         });
     }
 
@@ -320,6 +320,7 @@ class DocumentDraftService
                 'client',
                 'contact',
                 'schedule',
+                'receiptDetail',
                 'items' => static fn ($query) => $query->orderBy('position')->orderBy('id'),
             ])
             ->findOrFail($documentId);
@@ -335,6 +336,20 @@ class DocumentDraftService
     public function summaryFor(Document $document): array
     {
         $items = $this->quoteItems($document);
+
+        if ($document->type === DocumentType::Receipt && $items === []) {
+            $total = (int) $document->total;
+
+            return [
+                'subtotal' => $total,
+                'discount' => 0,
+                'tax' => 0,
+                'total' => $total,
+                'lines' => [],
+                'rounding_delta' => 0,
+            ];
+        }
+
         $totals = $this->calculator->calculate(
             array_map(static fn (array $item): array => ['qty' => $item['qty'], 'unit_price' => $item['unit_price']], $items),
             (int) $document->discount,
@@ -349,6 +364,650 @@ class DocumentDraftService
             'lines' => $totals->lines,
             'rounding_delta' => $totals->roundingDelta,
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function createReceipt(array $data, User $actor, mixed $profile): Document
+    {
+        $hasPaymentIds = array_key_exists('payment_ids', $data);
+        $paymentIds = $this->normalizeIds($data['payment_ids'] ?? []);
+
+        if ($hasPaymentIds) {
+            if ($paymentIds === []) {
+                throw ValidationException::withMessages([
+                    'payment_ids' => 'Pilih minimal satu pembayaran.',
+                ]);
+            }
+
+            return $this->createReceiptFromPayments($data, $paymentIds, $actor, $profile);
+        }
+
+        $isDirect = array_key_exists('receipt_details', $data)
+            || array_key_exists('payer_name', $data)
+            || array_key_exists('category', $data)
+            || array_key_exists('method', $data);
+
+        if ($isDirect) {
+            $detail = $this->receiptDetailInput($data);
+            $this->assertReceiptDetailRequired($detail);
+            $subject = $this->nullableString($data['subject'] ?? $data['purpose'] ?? null);
+
+            if ($subject === null) {
+                throw ValidationException::withMessages([
+                    'subject' => 'Keperluan pembayaran wajib diisi.',
+                ]);
+            }
+
+            $items = $this->normalizeItems($data['items'] ?? []);
+            $discount = $items === [] ? 0 : (int) ($data['discount'] ?? 0);
+            $total = $items === []
+                ? $this->parseAmount($data['amount'] ?? null)
+                : $this->calculateTotals($items, $discount)->total;
+
+            if ($total < 1) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Nominal kwitansi harus lebih dari 0.',
+                ]);
+            }
+
+            $attributes = [
+                'type' => DocumentType::Receipt->value,
+                'number' => null,
+                'client_id' => $this->nullableId($data['client_id'] ?? null),
+                'contact_id' => null,
+                'schedule_id' => null,
+                'source_quote_id' => null,
+                'subject' => $subject,
+                'job_location' => null,
+                'issued_on' => (string) $data['issued_on'],
+                'due_on' => null,
+                'discount' => $discount,
+                'tax_percent' => '0',
+                'total' => $total,
+                'status' => DocumentStatus::Draft->value,
+                'version' => 1,
+                'work_completed_on' => null,
+                'valid_until' => null,
+                'estimated_days' => null,
+                'payment_terms' => null,
+                'warranty' => null,
+                'notes' => $this->defaultedText($data, 'notes', $profile->default_notes),
+                'unlocked_at' => null,
+                'unlocked_by' => null,
+            ];
+
+            $document = new Document($attributes);
+            $document->version = 1;
+            $document->save();
+
+            $this->insertItems($document, $items);
+            $this->syncReceiptDetail($document, $detail['payer_name'], $detail['category'], $detail['method']);
+
+            return $this->finishCreate($document, $actor);
+        }
+
+        // Kwitansi lama (payload berisi klien + item) tetap didukung untuk kompatibilitas.
+        $items = $this->normalizeItems($data['items'] ?? []);
+
+        if ($items === []) {
+            throw ValidationException::withMessages([
+                'items' => 'Tambahkan minimal satu item.',
+            ]);
+        }
+
+        $discount = (int) ($data['discount'] ?? 0);
+        $totals = $this->calculateTotals($items, $discount);
+        $clientId = $this->nullableId($data['client_id'] ?? null);
+
+        if ($clientId === null) {
+            throw ValidationException::withMessages([
+                'client_id' => 'Klien wajib dipilih.',
+            ]);
+        }
+
+        $attributes = [
+            'type' => DocumentType::Receipt->value,
+            'number' => null,
+            'client_id' => $clientId,
+            'contact_id' => $this->nullableId($data['contact_id'] ?? null),
+            'schedule_id' => $this->nullableId($data['schedule_id'] ?? null),
+            'source_quote_id' => null,
+            'subject' => $this->nullableString($data['subject'] ?? $data['purpose'] ?? null),
+            'job_location' => null,
+            'issued_on' => (string) $data['issued_on'],
+            'due_on' => null,
+            'discount' => $discount,
+            'tax_percent' => '0',
+            'total' => $totals->total,
+            'status' => DocumentStatus::Draft->value,
+            'version' => 1,
+            'work_completed_on' => null,
+            'valid_until' => null,
+            'estimated_days' => null,
+            'payment_terms' => null,
+            'warranty' => null,
+            'notes' => $this->defaultedText($data, 'notes', $profile->default_notes),
+            'unlocked_at' => null,
+            'unlocked_by' => null,
+        ];
+
+        $document = new Document($attributes);
+        $document->version = 1;
+        $document->save();
+
+        $this->insertItems($document, $items);
+
+        return $this->finishCreate($document, $actor);
+    }
+
+    /**
+     * @param  list<int>  $paymentIds
+     * @param  array<string, mixed>  $data
+     */
+    private function createReceiptFromPayments(array $data, array $paymentIds, User $actor, mixed $profile): Document
+    {
+        $rows = DB::table('payments')
+            ->whereIn('id', $paymentIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        if ($rows->count() !== count($paymentIds)) {
+            throw ValidationException::withMessages([
+                'payment_ids' => 'Pembayaran tidak ditemukan.',
+            ]);
+        }
+
+        $this->assertPaymentsReceiptable($rows);
+
+        $invoiceIds = $rows->map(static fn ($row): ?int => $row->invoice_id !== null ? (int) $row->invoice_id : null)
+            ->unique()
+            ->values();
+        $hasInvoice = $invoiceIds->contains(static fn (?int $id): bool => $id !== null);
+        $hasDirect = $invoiceIds->contains(static fn (?int $id): bool => $id === null);
+
+        if ($hasInvoice && $hasDirect) {
+            throw ValidationException::withMessages([
+                'payment_ids' => 'Pembayaran dari invoice dan penjualan langsung tidak dapat dicampur.',
+            ]);
+        }
+
+        if ($hasInvoice) {
+            if ($invoiceIds->count() !== 1) {
+                throw ValidationException::withMessages([
+                    'payment_ids' => 'Pembayaran harus berasal dari satu invoice.',
+                ]);
+            }
+
+            $invoice = Document::query()->whereKey((int) $invoiceIds->first())->lockForUpdate()->first();
+
+            if (! $invoice instanceof Document || $invoice->type !== DocumentType::Invoice) {
+                throw ValidationException::withMessages([
+                    'payment_ids' => 'Invoice asal pembayaran tidak ditemukan.',
+                ]);
+            }
+
+            $clientId = (int) $invoice->client_id;
+            $contactId = $invoice->contact_id !== null ? (int) $invoice->contact_id : null;
+            $scheduleId = $invoice->schedule_id !== null ? (int) $invoice->schedule_id : null;
+            $subject = $this->nullableString($data['subject'] ?? $data['purpose'] ?? null)
+                ?? $this->defaultReceiptPurpose($invoice, $rows);
+            $detail = [
+                'payer_name' => null,
+                'category' => null,
+                'method' => $this->combinedMethod($rows),
+            ];
+        } else {
+            $clientId = $this->nullableId($data['client_id'] ?? null);
+            $contactId = null;
+            $scheduleId = null;
+            $subject = $this->nullableString($data['subject'] ?? $data['purpose'] ?? null);
+            $detail = $this->receiptDetailInput($data);
+            $this->assertReceiptDetailRequired($detail);
+        }
+
+        $total = 0;
+
+        foreach ($rows as $row) {
+            $total += (int) $row->amount;
+        }
+
+        if ($total < 1 || $total > Money::MAX_SAFE) {
+            throw ValidationException::withMessages([
+                'payment_ids' => 'Total kwitansi tidak valid.',
+            ]);
+        }
+
+        $document = new Document([
+            'type' => DocumentType::Receipt->value,
+            'number' => null,
+            'client_id' => $clientId,
+            'contact_id' => $contactId,
+            'schedule_id' => $scheduleId,
+            'source_quote_id' => null,
+            'subject' => $subject,
+            'job_location' => null,
+            'issued_on' => (string) $data['issued_on'],
+            'due_on' => null,
+            'discount' => 0,
+            'tax_percent' => '0',
+            'total' => $total,
+            'status' => DocumentStatus::Draft->value,
+            'version' => 1,
+            'work_completed_on' => null,
+            'valid_until' => null,
+            'estimated_days' => null,
+            'payment_terms' => null,
+            'warranty' => null,
+            'notes' => $this->defaultedText($data, 'notes', $profile->default_notes),
+            'unlocked_at' => null,
+            'unlocked_by' => null,
+        ]);
+        $document->version = 1;
+        $document->save();
+
+        $this->syncReceiptDetail($document, $detail['payer_name'], $detail['category'], $detail['method']);
+
+        foreach ($paymentIds as $paymentId) {
+            DB::table('receipt_payments')->insert([
+                'receipt_id' => (int) $document->id,
+                'payment_id' => $paymentId,
+            ]);
+        }
+
+        return $this->finishCreate($document, $actor);
+    }
+
+    private function finishCreate(Document $document, User $actor): Document
+    {
+        $fresh = $this->loadDocument((int) $document->id);
+        $snapshot = $this->snapshot($fresh);
+
+        $this->versions->record($fresh, 1, 'admin', null, $snapshot);
+        $this->audit->log(
+            $actor->email,
+            'document.created',
+            ['after' => $snapshot],
+            'document',
+            (int) $fresh->id,
+        );
+
+        return $fresh;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $before
+     */
+    private function updateReceipt(Document $locked, array $data, int $currentVersion, User $actor, array $before): Document
+    {
+        $linkedRows = DB::table('receipt_payments')
+            ->join('payments', 'payments.id', '=', 'receipt_payments.payment_id')
+            ->where('receipt_payments.receipt_id', $locked->id)
+            ->orderBy('payments.id')
+            ->get(['payments.id', 'payments.invoice_id']);
+
+        $detail = DB::table('receipt_details')->where('document_id', $locked->id)->first();
+        $hasLinked = $linkedRows->isNotEmpty();
+        $fromInvoice = $hasLinked
+            && $linkedRows->contains(static fn ($row): bool => $row->invoice_id !== null);
+
+        if ($hasLinked) {
+            if ($fromInvoice) {
+                $changes = [
+                    'subject' => $this->nullableString($data['subject'] ?? $data['purpose'] ?? null),
+                    'issued_on' => (string) $data['issued_on'],
+                    'notes' => $this->nullableString($data['notes'] ?? null),
+                ];
+            } else {
+                $payerName = $this->nullableString($data['payer_name'] ?? $detail?->payer_name);
+
+                if ($payerName === null) {
+                    throw ValidationException::withMessages([
+                        'payer_name' => 'Nama pemberi wajib diisi.',
+                    ]);
+                }
+
+                $changes = [
+                    'client_id' => array_key_exists('client_id', $data)
+                        ? $this->nullableId($data['client_id'])
+                        : ($locked->client_id !== null ? (int) $locked->client_id : null),
+                    'subject' => $this->nullableString($data['subject'] ?? $data['purpose'] ?? $locked->subject),
+                    'issued_on' => (string) $data['issued_on'],
+                    'notes' => $this->nullableString($data['notes'] ?? null),
+                ];
+
+                $this->syncReceiptDetail($locked, $payerName, $detail?->category, $detail?->method);
+            }
+
+            $locked->fill($changes);
+            $locked->setAttribute('version', $currentVersion + 1);
+            $locked->setAttribute('updated_at', CarbonImmutable::now('UTC'));
+            $locked->save();
+
+            return $this->finishUpdate($locked, $currentVersion, $actor, $before);
+        }
+
+        if ($detail !== null) {
+            $detailInput = $this->receiptDetailInput($data);
+            $this->assertReceiptDetailRequired($detailInput);
+            $subject = $this->nullableString($data['subject'] ?? $data['purpose'] ?? null);
+
+            if ($subject === null) {
+                throw ValidationException::withMessages([
+                    'subject' => 'Keperluan pembayaran wajib diisi.',
+                ]);
+            }
+
+            $items = $this->normalizeItems($data['items'] ?? []);
+            $discount = $items === [] ? 0 : (int) ($data['discount'] ?? 0);
+            $total = $items === []
+                ? $this->parseAmount($data['amount'] ?? null)
+                : $this->calculateTotals($items, $discount)->total;
+
+            if ($total < 1) {
+                throw ValidationException::withMessages([
+                    'amount' => 'Nominal kwitansi harus lebih dari 0.',
+                ]);
+            }
+
+            $changes = [
+                'client_id' => $this->nullableId($data['client_id'] ?? null),
+                'contact_id' => null,
+                'schedule_id' => null,
+                'subject' => $subject,
+                'issued_on' => (string) $data['issued_on'],
+                'discount' => $discount,
+                'tax_percent' => '0',
+                'total' => $total,
+                'notes' => $this->nullableString($data['notes'] ?? null),
+            ];
+
+            $locked->fill($changes);
+            $locked->setAttribute('version', $currentVersion + 1);
+            $locked->setAttribute('updated_at', CarbonImmutable::now('UTC'));
+            $locked->save();
+
+            $this->syncItems($locked, $items);
+            $this->syncReceiptDetail($locked, $detailInput['payer_name'], $detailInput['category'], $detailInput['method']);
+
+            return $this->finishUpdate($locked, $currentVersion, $actor, $before);
+        }
+
+        // Kwitansi lama tanpa receipt_details: sunting seperti draft biasa.
+        $items = $this->normalizeItems($data['items'] ?? []);
+
+        if ($items === []) {
+            throw ValidationException::withMessages([
+                'items' => 'Tambahkan minimal satu item.',
+            ]);
+        }
+
+        $discount = (int) ($data['discount'] ?? 0);
+        $totals = $this->calculateTotals($items, $discount);
+
+        $locked->fill([
+            'client_id' => array_key_exists('client_id', $data) && $data['client_id'] !== null
+                ? (int) $data['client_id']
+                : (int) $locked->client_id,
+            'contact_id' => array_key_exists('contact_id', $data)
+                ? $this->nullableId($data['contact_id'])
+                : ($locked->contact_id !== null ? (int) $locked->contact_id : null),
+            'schedule_id' => array_key_exists('schedule_id', $data)
+                ? $this->nullableId($data['schedule_id'])
+                : ($locked->schedule_id !== null ? (int) $locked->schedule_id : null),
+            'subject' => $this->nullableString($data['subject'] ?? $data['purpose'] ?? null),
+            'job_location' => null,
+            'issued_on' => (string) $data['issued_on'],
+            'due_on' => null,
+            'discount' => $discount,
+            'tax_percent' => '0',
+            'total' => $totals->total,
+            'work_completed_on' => null,
+            'valid_until' => null,
+            'estimated_days' => null,
+            'payment_terms' => null,
+            'warranty' => null,
+            'notes' => $this->nullableString($data['notes'] ?? null),
+        ]);
+        $locked->setAttribute('version', $currentVersion + 1);
+        $locked->setAttribute('updated_at', CarbonImmutable::now('UTC'));
+        $locked->save();
+
+        $this->syncItems($locked, $items);
+
+        return $this->finishUpdate($locked, $currentVersion, $actor, $before);
+    }
+
+    /**
+     * @param  array<string, mixed>  $before
+     */
+    private function finishUpdate(Document $locked, int $currentVersion, User $actor, array $before): Document
+    {
+        $fresh = $this->loadDocument((int) $locked->id);
+        $after = $this->snapshot($fresh);
+        $diff = $this->diff($before, $after);
+
+        $this->versions->record($fresh, $currentVersion + 1, 'admin', null, $after);
+        $this->audit->log(
+            $actor->email,
+            'document.updated',
+            $diff,
+            'document',
+            (int) $fresh->id,
+        );
+
+        return $fresh;
+    }
+
+    /**
+     * @param  Collection<int, object>  $rows
+     */
+    private function assertPaymentsReceiptable($rows): void
+    {
+        foreach ($rows as $row) {
+            $paymentId = (int) $row->id;
+
+            if ($row->reversal_of_id !== null) {
+                throw ValidationException::withMessages([
+                    'payment_ids' => 'Pembayaran pembalik tidak dapat dikwitansi.',
+                ]);
+            }
+
+            $reversed = DB::table('payments')->where('reversal_of_id', $paymentId)->exists();
+
+            if ($reversed) {
+                throw ValidationException::withMessages([
+                    'payment_ids' => 'Pembayaran sudah dibalik dan tidak dapat dikwitansi.',
+                ]);
+            }
+
+            $linked = DB::table('receipt_payments')
+                ->join('documents', 'documents.id', '=', 'receipt_payments.receipt_id')
+                ->where('receipt_payments.payment_id', $paymentId)
+                ->where('documents.type', DocumentType::Receipt->value)
+                ->whereIn('documents.status', [DocumentStatus::Draft->value, DocumentStatus::Terbit->value])
+                ->exists();
+
+            if ($linked) {
+                throw ValidationException::withMessages([
+                    'payment_ids' => 'Pembayaran sudah dikwitansi.',
+                ]);
+            }
+        }
+    }
+
+    /**
+     * @param  Collection<int, object>  $rows
+     */
+    private function combinedMethod($rows): string
+    {
+        $methods = $rows
+            ->map(static fn ($row): string => trim((string) $row->method))
+            ->unique()
+            ->values();
+
+        return $methods->count() === 1 ? (string) $methods->first() : 'Campuran';
+    }
+
+    /**
+     * @param  Collection<int, object>  $rows
+     */
+    private function defaultReceiptPurpose(Document $invoice, $rows): string
+    {
+        $invoiceNumber = $invoice->number !== null && trim((string) $invoice->number) !== ''
+            ? (string) $invoice->number
+            : 'Draft';
+        $selected = $rows->map(static fn ($row): int => (int) $row->id)->all();
+
+        $allValid = DB::table('payments as p')
+            ->where('p.invoice_id', (int) $invoice->id)
+            ->whereNull('p.reversal_of_id')
+            ->whereNotExists(function ($query): void {
+                $query->select(DB::raw('1'))
+                    ->from('payments as rev')
+                    ->whereColumn('rev.reversal_of_id', 'p.id');
+            })
+            ->orderBy('p.paid_on')
+            ->orderBy('p.id')
+            ->get(['p.id', 'p.amount']);
+
+        $cumulative = 0;
+        $settles = false;
+
+        foreach ($allValid as $payment) {
+            $cumulative += (int) $payment->amount;
+
+            if (in_array((int) $payment->id, $selected, true) && $cumulative >= (int) $invoice->total) {
+                $settles = true;
+            }
+        }
+
+        return ($settles ? 'Pelunasan' : 'DP').' pembayaran invoice '.$invoiceNumber;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{payer_name: ?string, category: ?string, method: ?string}
+     */
+    private function receiptDetailInput(array $data): array
+    {
+        $raw = is_array($data['receipt_details'] ?? null) ? $data['receipt_details'] : $data;
+
+        return [
+            'payer_name' => $this->nullableString($raw['payer_name'] ?? null),
+            'category' => $this->nullableString($raw['category'] ?? null),
+            'method' => $this->nullableString($raw['method'] ?? null),
+        ];
+    }
+
+    /**
+     * @param  array{payer_name: ?string, category: ?string, method: ?string}  $detail
+     */
+    private function assertReceiptDetailRequired(array $detail): void
+    {
+        $errors = [];
+
+        if ($detail['payer_name'] === null) {
+            $errors['payer_name'] = 'Nama pemberi wajib diisi.';
+        }
+
+        if ($detail['category'] === null || ! in_array($detail['category'], self::RECEIPT_CATEGORIES, true)) {
+            $errors['category'] = 'Kategori kwitansi tidak dikenal.';
+        }
+
+        if ($detail['method'] === null) {
+            $errors['method'] = 'Metode pembayaran wajib diisi.';
+        } elseif (mb_strlen($detail['method']) > 50) {
+            $errors['method'] = 'Metode pembayaran maksimal 50 karakter.';
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    private function syncReceiptDetail(Document $document, ?string $payerName, ?string $category, ?string $method): void
+    {
+        $now = CarbonImmutable::now('UTC');
+        $exists = DB::table('receipt_details')->where('document_id', $document->id)->exists();
+
+        if ($exists) {
+            DB::table('receipt_details')->where('document_id', $document->id)->update([
+                'payer_name' => $payerName,
+                'category' => $category,
+                'method' => $method,
+                'updated_at' => $now,
+            ]);
+
+            return;
+        }
+
+        DB::table('receipt_details')->insert([
+            'document_id' => $document->id,
+            'payer_name' => $payerName,
+            'category' => $category,
+            'method' => $method,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+    }
+
+    private function parseAmount(mixed $value): int
+    {
+        if (is_int($value)) {
+            $digits = (string) $value;
+        } elseif (is_string($value) && preg_match('/^\d+$/', trim($value)) === 1) {
+            $digits = trim($value);
+        } else {
+            throw ValidationException::withMessages([
+                'amount' => 'Nominal kwitansi wajib diisi berupa angka bulat rupiah.',
+            ]);
+        }
+
+        if (strlen(ltrim($digits, '0')) > 15) {
+            throw ValidationException::withMessages([
+                'amount' => 'Nominal kwitansi melebihi batas aman.',
+            ]);
+        }
+
+        $amount = (int) $digits;
+
+        if ($amount < 1) {
+            throw ValidationException::withMessages([
+                'amount' => 'Nominal kwitansi harus lebih dari 0.',
+            ]);
+        }
+
+        if ($amount > Money::MAX_SAFE) {
+            throw ValidationException::withMessages([
+                'amount' => 'Nominal kwitansi melebihi batas aman.',
+            ]);
+        }
+
+        return $amount;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function normalizeIds(mixed $value): array
+    {
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($value as $id) {
+            if (is_numeric($id) && (int) $id > 0) {
+                $ids[] = (int) $id;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     private function isQuoteClosed(DocumentStatus $status): bool
@@ -493,11 +1152,30 @@ class DocumentDraftService
     private function snapshot(Document $document): array
     {
         $items = $this->quoteItems($document);
+        $type = $document->type?->value ?? (string) $document->type;
+        $receipt = null;
+
+        if ($type === DocumentType::Receipt->value) {
+            $detail = DB::table('receipt_details')->where('document_id', $document->id)->first();
+            $paymentIds = DB::table('receipt_payments')
+                ->where('receipt_id', $document->id)
+                ->orderBy('payment_id')
+                ->pluck('payment_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+
+            $receipt = [
+                'payer_name' => $detail?->payer_name,
+                'category' => $detail?->category,
+                'method' => $detail?->method,
+                'payment_ids' => $paymentIds,
+            ];
+        }
 
         return [
-            'type' => $document->type?->value ?? (string) $document->type,
+            'type' => $type,
             'number' => $document->number,
-            'client_id' => (int) $document->client_id,
+            'client_id' => $document->client_id !== null ? (int) $document->client_id : null,
             'contact_id' => $document->contact_id !== null ? (int) $document->contact_id : null,
             'schedule_id' => $document->schedule_id !== null ? (int) $document->schedule_id : null,
             'source_quote_id' => $document->source_quote_id !== null ? (int) $document->source_quote_id : null,
@@ -524,6 +1202,7 @@ class DocumentDraftService
                 'unit_price' => $item['unit_price'],
                 'position' => $item['position'],
             ], $items),
+            'receipt' => $receipt,
         ];
     }
 

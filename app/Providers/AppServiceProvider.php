@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Policies\BusinessProfilePolicy;
 use App\Policies\DocumentPolicy;
 use App\Policies\PaymentPolicy;
+use App\Policies\ReceiptPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Conflicts\Handlers\K11Handler;
@@ -72,6 +73,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(BusinessProfile::class, BusinessProfilePolicy::class);
         Gate::policy(Document::class, DocumentPolicy::class);
         Gate::policy(Payment::class, PaymentPolicy::class);
+        Gate::policy('receipt', ReceiptPolicy::class);
 
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K5Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K11Handler::class));

@@ -151,6 +151,7 @@ class PdfTemplateTest extends TestCase
             'Referensi Invoice : 094/VC/XII/2026',
             'Jumlah : Rp 375.000',
             'Note : Software tidak termasuk dalam garansi',
+            'Bea meterai mengikuti ketentuan yang berlaku.',
             'Jakarta, 28 Desember 2026',
             'Bank : Bank Contoh',
             'Nomor Rekening : 000.00.0000.000.0',

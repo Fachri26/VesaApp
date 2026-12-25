@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Document extends Model
 {
@@ -98,5 +99,15 @@ class Document extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class, 'invoice_id');
+    }
+
+    public function receiptDetail(): HasOne
+    {
+        return $this->hasOne(ReceiptDetail::class, 'document_id');
+    }
+
+    public function receiptPayments(): HasMany
+    {
+        return $this->hasMany(ReceiptPayment::class, 'receipt_id');
     }
 }

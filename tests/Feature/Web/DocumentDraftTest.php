@@ -712,7 +712,8 @@ class DocumentDraftTest extends TestCase
             ->assertInertia(function ($page) {
                 $props = $page->toArray()['props'];
                 $this->assertCount(0, $props['documents']['data']);
-                $this->assertFalse($props['canCreate']);
+                // T-050: tab kwitansi dapat membuat kwitansi langsung.
+                $this->assertTrue($props['canCreate']);
             });
 
         $this->actingAs($admin)
