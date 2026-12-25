@@ -31,6 +31,7 @@ class SettingsTest extends TestCase
             'reminder.morning_empty_message' => false,
             'reminder.catchup_window_hours' => 3,
             'invoice.due_days' => 7,
+            'parser.technician_names' => [],
             'schedule.duration_default_min' => 60,
             'schedule.windows' => [
                 'pagi' => ['07:00', '11:00'],

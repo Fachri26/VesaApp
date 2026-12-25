@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\Setting;
+use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Telegram\TelegramBotFactory;
@@ -13,6 +15,7 @@ use App\Services\Telegram\Pipeline\NullMessagePipeline;
 use App\Support\TelegramMode;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
@@ -51,6 +54,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         TelegramMode::assertValid();
+
+        Gate::policy(Setting::class, SettingsPolicy::class);
 
         RateLimiter::for('telegram-webhook', function (Request $request) {
             return Limit::perMinute((int) config('telegram.webhook.rate_limit_per_minute', 120))

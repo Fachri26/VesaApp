@@ -48,10 +48,10 @@ describe('AppLayout', () => {
         expect(nav.className).toContain('md:flex');
 
         const links = Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href'));
-        expect(links).toEqual(['/beranda', '/pengeluaran', '/klien']);
+        expect(links).toEqual(['/beranda', '/pengeluaran', '/klien', '/pengaturan']);
 
         const disabled = nav.querySelectorAll('[aria-disabled="true"]');
-        expect(disabled).toHaveLength(7);
+        expect(disabled).toHaveLength(6);
 
         const active = screen.getByRole('link', { name: 'Beranda' });
         expect(active).toHaveAttribute('aria-current', 'page');

@@ -15,14 +15,15 @@ class SettingsRepository
     {
         $definitions = [
             'bot.max_questions' => ['type' => 'integer', 'default' => 3, 'min' => 1, 'max' => 3],
-            'confirm.expire_hours' => ['type' => 'integer', 'default' => 12, 'min' => 1, 'max' => 168],
-            'message.long_threshold' => ['type' => 'integer', 'default' => 3900, 'min' => 1, 'max' => 4096],
+            'confirm.expire_hours' => ['type' => 'integer', 'default' => 12, 'min' => 1, 'max' => 72],
+            'message.long_threshold' => ['type' => 'integer', 'default' => 3900, 'min' => 500, 'max' => 4096],
             'nominal.confirm_below' => ['type' => 'integer', 'default' => 100_000, 'min' => 0],
             'nominal.confirm_above' => ['type' => 'integer', 'default' => 1_000_000, 'min' => 0],
             'reminder.morning_time' => ['type' => 'time', 'default' => '07:00'],
             'reminder.morning_enabled' => ['type' => 'boolean', 'default' => true],
             'reminder.morning_empty_message' => ['type' => 'boolean', 'default' => false],
-            'reminder.catchup_window_hours' => ['type' => 'integer', 'default' => 3, 'min' => 0, 'max' => 24],
+            'reminder.catchup_window_hours' => ['type' => 'integer', 'default' => 3, 'min' => 0, 'max' => 12],
+            'parser.technician_names' => ['type' => 'array', 'default' => []],
             'invoice.due_days' => ['type' => 'integer', 'default' => 7, 'min' => 0, 'max' => 365],
             'schedule.duration_default_min' => ['type' => 'integer', 'default' => 60, 'min' => 1, 'max' => 1440],
             'schedule.windows' => [
@@ -90,36 +91,124 @@ class SettingsRepository
         return $this->validate($key, $value, $definition);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    public function all(): array
+    {
+        $values = [];
+
+        foreach (array_keys(self::definitions()) as $key) {
+            $values[$key] = $this->get($key);
+        }
+
+        return $values;
+    }
+
     public function set(string $key, mixed $value, string $actor = 'admin'): void
     {
-        $definition = $this->definition($key);
-        $value = $this->validate($key, $value, $definition);
+        $this->setMany([$key => $value], $actor);
+    }
 
-        DB::transaction(function () use ($key, $value, $actor, $definition): void {
-            $raw = DB::table('settings')->where('key', $key)->value('value');
-            $previous = $raw === null
-                ? $definition['default']
-                : json_decode((string) $raw, true);
+    /**
+     * Menyimpan beberapa kunci sekaligus. Semua kunci tervalidasi lebih dulu dan
+     * perubahan yang benar-benar berubah dicatat dalam satu baris audit.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    public function setMany(array $values, string $actor = 'admin'): void
+    {
+        if ($values === []) {
+            return;
+        }
 
-            DB::table('settings')->updateOrInsert(
-                ['key' => $key],
-                ['value' => json_encode($value, JSON_THROW_ON_ERROR)]
-            );
+        $definitions = self::definitions();
+        $normalized = [];
+
+        foreach ($values as $key => $value) {
+            if (! is_string($key) || ! array_key_exists($key, $definitions)) {
+                throw new InvalidArgumentException("Kunci setting tidak dikenal: {$key}.");
+            }
+
+            $normalized[$key] = $this->validate($key, $value, $definitions[$key]);
+        }
+
+        DB::transaction(function () use ($normalized, $actor, $definitions): void {
+            $previous = [];
+
+            foreach ($normalized as $key => $value) {
+                $raw = DB::table('settings')->where('key', $key)->value('value');
+
+                if ($raw === null) {
+                    $previous[$key] = $definitions[$key]['default'];
+
+                    continue;
+                }
+
+                try {
+                    $previous[$key] = json_decode((string) $raw, true, 512, JSON_THROW_ON_ERROR);
+                } catch (JsonException $exception) {
+                    throw new InvalidArgumentException("Nilai setting tidak valid untuk kunci {$key}.", 0, $exception);
+                }
+            }
+
+            $effective = array_merge($previous, $normalized);
+            $this->assertCrossField($effective);
+
+            $changes = [];
+
+            foreach ($normalized as $key => $value) {
+                if ($this->valuesEqual($previous[$key], $value)) {
+                    continue;
+                }
+
+                DB::table('settings')->updateOrInsert(
+                    ['key' => $key],
+                    ['value' => json_encode($value, JSON_THROW_ON_ERROR)]
+                );
+
+                $changes[$key] = [
+                    'from' => $previous[$key],
+                    'to' => $value,
+                ];
+            }
+
+            if ($changes === []) {
+                return;
+            }
 
             DB::table('audit_logs')->insert([
                 'actor' => $actor,
                 'action' => 'settings_updated',
-                'changes' => json_encode([
-                    $key => [
-                        'from' => $previous,
-                        'to' => $value,
-                    ],
-                ], JSON_THROW_ON_ERROR),
+                'changes' => json_encode($changes, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 'entry_type' => 'setting',
                 'entry_id' => null,
                 'created_at' => now('UTC'),
             ]);
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $effective
+     */
+    private function assertCrossField(array $effective): void
+    {
+        if (! array_key_exists('nominal.confirm_below', $effective) || ! array_key_exists('nominal.confirm_above', $effective)) {
+            return;
+        }
+
+        if ((int) $effective['nominal.confirm_below'] >= (int) $effective['nominal.confirm_above']) {
+            throw new InvalidArgumentException('Ambang bawah harus lebih kecil dari ambang atas.');
+        }
+    }
+
+    private function valuesEqual(mixed $previous, mixed $value): bool
+    {
+        if (is_array($previous) && is_array($value)) {
+            return $previous == $value;
+        }
+
+        return $previous === $value;
     }
 
     public function seedDefaults(): void
@@ -215,8 +304,50 @@ class SettingsRepository
             'schedule.windows' => $this->validateScheduleWindows($value),
             'schedule.visit_hours' => $this->validateVisitHours($value),
             'prayer.offsets_min' => $this->validatePrayerOffsets($value),
+            'parser.technician_names' => $this->validateTechnicianNames($value),
             default => $value,
         };
+    }
+
+    /**
+     * @param  array<mixed>  $value
+     * @return list<string>
+     */
+    private function validateTechnicianNames(array $value): array
+    {
+        if (! array_is_list($value)) {
+            throw new InvalidArgumentException('Setting parser.technician_names harus berupa daftar nama.');
+        }
+
+        $names = [];
+        $seen = [];
+
+        foreach ($value as $item) {
+            if (! is_string($item)) {
+                throw new InvalidArgumentException('Nama teknisi harus berupa teks.');
+            }
+
+            $trimmed = trim($item);
+
+            if ($trimmed === '') {
+                continue;
+            }
+
+            if (mb_strlen($trimmed) > 100) {
+                throw new InvalidArgumentException('Nama teknisi maksimal 100 karakter.');
+            }
+
+            $normalized = mb_strtolower($trimmed);
+
+            if (isset($seen[$normalized])) {
+                continue;
+            }
+
+            $seen[$normalized] = true;
+            $names[] = $trimmed;
+        }
+
+        return $names;
     }
 
     private function validateScheduleWindows(array $value): array
