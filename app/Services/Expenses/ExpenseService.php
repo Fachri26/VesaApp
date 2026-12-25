@@ -33,7 +33,12 @@ class ExpenseService
         $tab = (string) ($filters['tab'] ?? 'semua');
 
         $query = Expense::query()
-            ->with(['category:id,name', 'client:id,name', 'schedule:id,code'])
+            ->with([
+                'category:id,name',
+                'client:id,name',
+                'schedule:id,client_id,code',
+                'schedule.client:id,name',
+            ])
             ->when($tab !== 'semua', fn (Builder $builder) => $this->applyTab($builder, $tab))
             ->when(($filters['from'] ?? '') !== '', fn (Builder $builder) => $builder->whereDate('spent_on', '>=', $filters['from']))
             ->when(($filters['to'] ?? '') !== '', fn (Builder $builder) => $builder->whereDate('spent_on', '<=', $filters['to']))

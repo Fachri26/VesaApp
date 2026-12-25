@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
 import PageHeader from '../../Components/PageHeader';
 import Table from '../../Components/Table';
+import type { TableColumn } from '../../Components/Table';
 import Pagination from '../../Components/Pagination';
 import Button from '../../Components/Button';
 import TextInput from '../../Components/TextInput';
@@ -53,13 +54,21 @@ interface FilterState {
     status: string;
 }
 
+interface SelectionState {
+    ids: number[];
+    total: string;
+    count: number;
+}
+
 interface Props extends PageProps {
     filters: FilterState;
     expenses: ExpensesPaginator;
     total: string;
+    selection: SelectionState;
     counts: { semua: number; belum_ditagihkan: number; utang: number };
     categories: { id: number; name: string; is_active: boolean }[];
     clients: { id: number; name: string }[];
+    errors?: Record<string, string>;
 }
 
 const TABS: { key: string; label: string; countKey: 'semua' | 'belum_ditagihkan' | 'utang' }[] = [
@@ -75,12 +84,25 @@ const STATUS_BADGE_CLASSES: Record<string, string> = {
 };
 
 export default function ExpensesIndex() {
-    const { auth, nav, filters, expenses, total, counts, categories, clients } = usePage<Props>().props;
+    const { auth, nav, filters, expenses, total, selection, counts, categories, clients, errors } =
+        usePage<Props>().props;
     const [search, setSearch] = useState(filters.search);
+    const [selectedIds, setSelectedIds] = useState<number[]>(selection?.ids ?? []);
+    const isBillableTab = filters.tab === 'belum_ditagihkan';
+    const selectionError = errors?.expense_ids ?? errors?.items;
+
+    useEffect(() => {
+        const next = selection?.ids ?? [];
+
+        setSelectedIds((current) =>
+            next.length === current.length && next.every((id, index) => id === current[index]) ? current : next,
+        );
+    }, [selection?.ids]);
 
     const navigate = (next: Partial<FilterState> & { page?: number }) => {
         const merged = { ...filters, ...next };
 
+        setSelectedIds([]);
         router.get(
             '/pengeluaran',
             {
@@ -96,6 +118,110 @@ export default function ExpensesIndex() {
             { preserveState: true, preserveScroll: true, replace: true },
         );
     };
+
+    const updateSelection = (nextIds: number[]) => {
+        setSelectedIds(nextIds);
+        router.get(
+            '/pengeluaran',
+            {
+                tab: filters.tab,
+                search: filters.search,
+                from: filters.from,
+                to: filters.to,
+                category_id: filters.category_id,
+                client_id: filters.client_id,
+                status: filters.status,
+                selected: nextIds,
+                page: expenses.current_page,
+            },
+            { preserveState: true, preserveScroll: true, replace: true, only: ['selection'] },
+        );
+    };
+
+    const toggleRow = (id: number) => {
+        updateSelection(selectedIds.includes(id) ? selectedIds.filter((value) => value !== id) : [...selectedIds, id]);
+    };
+
+    const bill = (documentType: 'invoice' | 'quote') => {
+        if (selectedIds.length === 0) {
+            return;
+        }
+
+        router.post('/pengeluaran/tagihkan', {
+            type: documentType,
+            expense_ids: selectedIds,
+        });
+    };
+
+    const columns: TableColumn<ExpenseRow>[] = [
+        ...(isBillableTab
+            ? [
+                  {
+                      key: 'select',
+                      header: 'Pilih',
+                      render: (row: ExpenseRow) => (
+                          <input
+                              type="checkbox"
+                              aria-label={`Pilih ${row.item_name ?? row.code}`}
+                              checked={selectedIds.includes(row.id)}
+                              onClick={(event) => event.stopPropagation()}
+                              onKeyDown={(event) => event.stopPropagation()}
+                              onChange={() => toggleRow(row.id)}
+                          />
+                      ),
+                  } satisfies TableColumn<ExpenseRow>,
+              ]
+            : []),
+        {
+            key: 'spent_on',
+            header: 'Tanggal',
+            render: (row) => formatTanggalTabel(row.spent_on),
+        },
+        {
+            key: 'code',
+            header: 'Kode',
+            render: (row) => row.code,
+        },
+        {
+            key: 'item',
+            header: 'Nama barang / pemasok',
+            render: (row) => (
+                <div className="flex flex-col gap-0.5">
+                    <span className="break-words font-medium">{row.item_name ?? '-'}</span>
+                    <span className="text-xs text-text-muted">{row.supplier ?? '-'}</span>
+                </div>
+            ),
+        },
+        {
+            key: 'category_name',
+            header: 'Kategori',
+            render: (row) => row.category_name,
+        },
+        {
+            key: 'client_name',
+            header: 'Klien',
+            render: (row) => row.client_name ?? '-',
+        },
+        {
+            key: 'status',
+            header: 'Status',
+            render: (row) => (
+                <span
+                    className={`inline-flex whitespace-nowrap rounded-pill px-2.5 py-0.5 text-xs font-medium ${
+                        STATUS_BADGE_CLASSES[row.status_key] ?? 'bg-neutral-bg text-neutral-fg'
+                    }`}
+                >
+                    {row.status_label}
+                </span>
+            ),
+        },
+        {
+            key: 'amount',
+            header: 'Nominal',
+            money: true,
+            render: (row) => formatRupiah(row.amount),
+        },
+    ];
 
     return (
         <AppLayout reviewCount={nav.reviewCount} currentPath="/pengeluaran" user={auth.user}>
@@ -251,6 +377,35 @@ export default function ExpensesIndex() {
                 </p>
             </div>
 
+            {isBillableTab ? (
+                <div className="mb-4 flex flex-col gap-3 rounded-card border border-outline bg-surface px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <p className="text-xs text-text-muted">
+                            {selectedIds.length} dipilih · total pilihan (harga beli internal, tidak diisikan ke harga jual)
+                        </p>
+                        <p className="text-section-title tabular-nums text-text">{formatRupiah(selection.total)}</p>
+                        {selectionError ? (
+                            <p role="alert" className="mt-1 text-sm text-danger-fg">
+                                {selectionError}
+                            </p>
+                        ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={selectedIds.length === 0}
+                            onClick={() => bill('quote')}
+                        >
+                            Buat penawaran
+                        </Button>
+                        <Button type="button" disabled={selectedIds.length === 0} onClick={() => bill('invoice')}>
+                            Buat invoice
+                        </Button>
+                    </div>
+                </div>
+            ) : null}
+
             {expenses.data.length === 0 ? (
                 <EmptyState
                     title="Belum ada pengeluaran"
@@ -268,60 +423,10 @@ export default function ExpensesIndex() {
                 <>
                     <Table
                         caption="Daftar pengeluaran"
-                        columns={[
-                            {
-                                key: 'spent_on',
-                                header: 'Tanggal',
-                                render: (row) => formatTanggalTabel(row.spent_on),
-                            },
-                            {
-                                key: 'code',
-                                header: 'Kode',
-                                render: (row) => row.code,
-                            },
-                            {
-                                key: 'item',
-                                header: 'Nama barang / pemasok',
-                                render: (row) => (
-                                    <div className="flex flex-col gap-0.5">
-                                        <span className="break-words font-medium">{row.item_name ?? '-'}</span>
-                                        <span className="text-xs text-text-muted">{row.supplier ?? '-'}</span>
-                                    </div>
-                                ),
-                            },
-                            {
-                                key: 'category_name',
-                                header: 'Kategori',
-                                render: (row) => row.category_name,
-                            },
-                            {
-                                key: 'client_name',
-                                header: 'Klien',
-                                render: (row) => row.client_name ?? '-',
-                            },
-                            {
-                                key: 'status',
-                                header: 'Status',
-                                render: (row) => (
-                                    <span
-                                        className={`inline-flex whitespace-nowrap rounded-pill px-2.5 py-0.5 text-xs font-medium ${
-                                            STATUS_BADGE_CLASSES[row.status_key] ?? 'bg-neutral-bg text-neutral-fg'
-                                        }`}
-                                    >
-                                        {row.status_label}
-                                    </span>
-                                ),
-                            },
-                            {
-                                key: 'amount',
-                                header: 'Nominal',
-                                money: true,
-                                render: (row) => formatRupiah(row.amount),
-                            },
-                        ]}
+                        columns={columns}
                         rows={expenses.data}
                         rowKey={(row) => row.id}
-                        onRowClick={(row) => router.visit(`/pengeluaran/${row.id}/ubah`)}
+                        onRowClick={isBillableTab ? undefined : (row) => router.visit(`/pengeluaran/${row.id}/ubah`)}
                     />
 
                     <Pagination

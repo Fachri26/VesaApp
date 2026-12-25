@@ -23,14 +23,18 @@ use App\Services\Documents\DocumentDraftService;
 use App\Services\Documents\DocumentStateMachine;
 use App\Services\Documents\ItemSuggestionProvider;
 use App\Services\Documents\SnapshotBuilder;
+use App\Services\Expenses\PrefillResult;
+use App\Services\Expenses\UnbilledExpenseService;
 use App\Services\Payments\PaymentLedger;
 use App\Services\Payments\ReceiptService;
+use App\Services\Reports\MarginReportService;
 use App\Services\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -60,6 +64,8 @@ class DocumentController extends Controller
         private readonly PaymentLedger $ledger,
         private readonly DocumentStateMachine $state,
         private readonly ReceiptService $receipts,
+        private readonly UnbilledExpenseService $unbilled,
+        private readonly MarginReportService $margin,
     ) {}
 
     public function index(Request $request): Response
@@ -129,7 +135,7 @@ class DocumentController extends Controller
         ]);
     }
 
-    public function create(Request $request): Response
+    public function create(Request $request): Response|RedirectResponse
     {
         Gate::authorize('create', Document::class);
 
@@ -144,7 +150,20 @@ class DocumentController extends Controller
             default => DocumentType::Invoice->value,
         };
 
-        return Inertia::render('Documents/Form', $this->formProps(null, $type));
+        $fromExpenses = $this->normalizeIdList($request->query('from_expenses', []));
+        $prefill = null;
+
+        if ($fromExpenses !== []) {
+            try {
+                $prefill = $this->unbilled->prefillItems($fromExpenses);
+            } catch (ValidationException $exception) {
+                return redirect()
+                    ->route('expenses.index', ['tab' => 'belum_ditagihkan'])
+                    ->withErrors($exception->errors());
+            }
+        }
+
+        return Inertia::render('Documents/Form', $this->formProps(null, $type, $prefill));
     }
 
     public function store(StoreDocumentRequest $request): RedirectResponse
@@ -295,9 +314,11 @@ class DocumentController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formProps(?Document $document, string $type): array
+    private function formProps(?Document $document, string $type, ?PrefillResult $prefill = null): array
     {
-        $includeClientId = $document !== null && $document->client_id !== null ? (int) $document->client_id : null;
+        $includeClientId = $document !== null && $document->client_id !== null
+            ? (int) $document->client_id
+            : $prefill?->clientId;
         $clients = $this->clientOptions($includeClientId);
         $clientIds = array_map(static fn (array $client): int => $client['id'], $clients);
 
@@ -310,6 +331,7 @@ class DocumentController extends Controller
             'itemTypes' => $this->itemTypeOptions(),
             'unitSuggestions' => self::UNIT_SUGGESTIONS,
             'itemSuggestions' => $this->suggestions->descriptions(),
+            'prefill' => $prefill?->toFormProps(),
         ];
     }
 
@@ -395,7 +417,7 @@ class DocumentController extends Controller
             ? 'Pembayaran yang dirujuk kwitansi ini telah dibalik. Kwitansi tetap berlaku sebagai dokumen historis dan tidak berubah.'
             : null;
 
-        return [
+        $props = [
             'document' => [
                 'id' => (int) $document->id,
                 'type' => $type,
@@ -485,6 +507,14 @@ class DocumentController extends Controller
             'download_url' => '/dokumen/'.$document->id.'/pdf',
             'today' => CarbonImmutable::now(DocumentDates::TIMEZONE)->toDateString(),
         ];
+
+        $user = auth()->user();
+
+        if ($user !== null && $user->role === 'admin') {
+            $props['margin'] = $this->margin->forDocument((int) $document->id)->toArray();
+        }
+
+        return $props;
     }
 
     /**
@@ -862,6 +892,21 @@ class DocumentController extends Controller
         $status = $document->status?->value ?? (string) $document->status;
         $type = $document->type?->value ?? (string) $document->type;
 
+        $itemIds = $document->items->map(static fn (DocumentItem $item): int => (int) $item->id)->all();
+        $expenseIdsByItem = [];
+
+        if ($itemIds !== []) {
+            $linked = DB::table('expenses')
+                ->whereIn('document_item_id', $itemIds)
+                ->orderBy('id')
+                ->get(['id', 'document_item_id']);
+
+            foreach ($linked as $row) {
+                $itemId = (int) $row->document_item_id;
+                $expenseIdsByItem[$itemId][] = (int) $row->id;
+            }
+        }
+
         $items = $document->items
             ->map(fn (DocumentItem $item): array => [
                 'id' => (int) $item->id,
@@ -871,6 +916,7 @@ class DocumentController extends Controller
                 'unit' => $item->unit,
                 'unit_price' => (int) $item->unit_price,
                 'position' => (int) $item->position,
+                'expense_ids' => $expenseIdsByItem[(int) $item->id] ?? [],
             ])
             ->values()
             ->all();
@@ -1038,5 +1084,33 @@ class DocumentController extends Controller
         $text = trim((string) $value);
 
         return preg_match('/^\d{4}-\d{2}-\d{2}$/', $text) === 1 ? $text : '';
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function normalizeIdList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $value = explode(',', $value);
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($value as $item) {
+            if (is_int($item) || (is_string($item) && ctype_digit(trim($item)))) {
+                $id = (int) $item;
+
+                if ($id > 0) {
+                    $ids[] = $id;
+                }
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 }

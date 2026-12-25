@@ -89,7 +89,7 @@ class DocumentDraftService
             $document->version = 1;
             $document->save();
 
-            $this->insertItems($document, $items);
+            $this->insertItems($document, $items, $actor->email);
 
             $fresh = $this->loadDocument((int) $document->id);
             $snapshot = $this->snapshot($fresh);
@@ -183,7 +183,7 @@ class DocumentDraftService
             $locked->setAttribute('updated_at', CarbonImmutable::now('UTC'));
             $locked->save();
 
-            $this->syncItems($locked, $items);
+            $this->syncItems($locked, $items, $actor->email);
 
             return $this->finishUpdate($locked, $currentVersion, $actor, $before);
         });
@@ -205,6 +205,13 @@ class DocumentDraftService
             }
 
             $before = $this->snapshot($this->loadDocument((int) $locked->id));
+
+            $itemIds = DocumentItem::query()
+                ->where('document_id', $locked->id)
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+            $this->unlinkExpensesForItems($itemIds, $actor->email, (int) $locked->id);
 
             // Item dihapus lebih dulu: trigger document_items_guard menolak cascade delete setelah induk hilang.
             DocumentItem::query()->where('document_id', $locked->id)->delete();
@@ -290,7 +297,7 @@ class DocumentDraftService
             $invoice->version = 1;
             $invoice->save();
 
-            $this->insertItems($invoice, $items);
+            $this->insertItems($invoice, $items, $actor->email);
 
             $fresh = $this->loadDocument((int) $invoice->id);
             $snapshot = $this->snapshot($fresh);
@@ -442,7 +449,7 @@ class DocumentDraftService
             $document->version = 1;
             $document->save();
 
-            $this->insertItems($document, $items);
+            $this->insertItems($document, $items, $actor->email);
             $this->syncReceiptDetail($document, $detail['payer_name'], $detail['category'], $detail['method']);
 
             return $this->finishCreate($document, $actor);
@@ -497,7 +504,7 @@ class DocumentDraftService
         $document->version = 1;
         $document->save();
 
-        $this->insertItems($document, $items);
+        $this->insertItems($document, $items, $actor->email);
 
         return $this->finishCreate($document, $actor);
     }
@@ -730,7 +737,7 @@ class DocumentDraftService
             $locked->setAttribute('updated_at', CarbonImmutable::now('UTC'));
             $locked->save();
 
-            $this->syncItems($locked, $items);
+            $this->syncItems($locked, $items, $actor->email);
             $this->syncReceiptDetail($locked, $detailInput['payer_name'], $detailInput['category'], $detailInput['method']);
 
             return $this->finishUpdate($locked, $currentVersion, $actor, $before);
@@ -776,7 +783,7 @@ class DocumentDraftService
         $locked->setAttribute('updated_at', CarbonImmutable::now('UTC'));
         $locked->save();
 
-        $this->syncItems($locked, $items);
+        $this->syncItems($locked, $items, $actor->email);
 
         return $this->finishUpdate($locked, $currentVersion, $actor, $before);
     }
@@ -1041,13 +1048,26 @@ class DocumentDraftService
 
     /**
      * @param  array<int, array<string, mixed>>  $raw
-     * @return list<array{id: int|null, type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int}>
+     * @return list<array{id: int|null, type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int, expense_ids: list<int>}>
      */
     private function normalizeItems(array $raw): array
     {
         $items = [];
+        $seenExpenseIds = [];
 
         foreach (array_values($raw) as $position => $item) {
+            $expenseIds = $this->normalizeIds($item['expense_ids'] ?? []);
+
+            foreach ($expenseIds as $expenseId) {
+                if (isset($seenExpenseIds[$expenseId])) {
+                    throw ValidationException::withMessages([
+                        'items' => 'Pengeluaran yang sama tidak dapat ditautkan ke lebih dari satu item.',
+                    ]);
+                }
+
+                $seenExpenseIds[$expenseId] = true;
+            }
+
             $items[] = [
                 'id' => isset($item['id']) && $item['id'] !== '' && $item['id'] !== null ? (int) $item['id'] : null,
                 'type' => (string) $item['type'],
@@ -1056,6 +1076,7 @@ class DocumentDraftService
                 'unit' => $this->nullableString($item['unit'] ?? null),
                 'unit_price' => (int) $item['unit_price'],
                 'position' => $position,
+                'expense_ids' => $expenseIds,
             ];
         }
 
@@ -1084,12 +1105,12 @@ class DocumentDraftService
     }
 
     /**
-     * @param  list<array{id: int|null, type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int}>  $items
+     * @param  list<array{id: int|null, type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int, expense_ids?: list<int>}>  $items
      */
-    private function insertItems(Document $document, array $items): void
+    private function insertItems(Document $document, array $items, string $actorEmail): void
     {
         foreach ($items as $item) {
-            DocumentItem::query()->create([
+            $created = DocumentItem::query()->create([
                 'document_id' => $document->id,
                 'type' => $item['type'],
                 'description' => $item['description'],
@@ -1098,20 +1119,41 @@ class DocumentDraftService
                 'unit_price' => $item['unit_price'],
                 'position' => $item['position'],
             ]);
+
+            $this->linkItemExpenses($document, (int) $created->id, $item['expense_ids'] ?? [], $actorEmail);
         }
     }
 
     /**
-     * @param  list<array{id: int|null, type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int}>  $items
+     * @param  list<array{id: int|null, type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int, expense_ids?: list<int>}>  $items
      */
-    private function syncItems(Document $document, array $items): void
+    private function syncItems(Document $document, array $items, string $actorEmail): void
     {
         $existing = DocumentItem::query()
             ->where('document_id', $document->id)
             ->get()
             ->keyBy('id');
 
-        $keptIds = [];
+        $requestedIds = collect($items)
+            ->pluck('id')
+            ->filter(static fn ($id): bool => $id !== null)
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
+
+        $removed = $existing->keys()
+            ->map(static fn ($id): int => (int) $id)
+            ->diff($requestedIds)
+            ->values()
+            ->all();
+
+        if ($removed !== []) {
+            $this->unlinkExpensesForItems($removed, $actorEmail, (int) $document->id);
+
+            DocumentItem::query()
+                ->where('document_id', $document->id)
+                ->whereIn('id', $removed)
+                ->delete();
+        }
 
         foreach ($items as $item) {
             $attributes = [
@@ -1129,20 +1171,208 @@ class DocumentDraftService
                 $row = $existing->get($itemId);
                 $row->fill($attributes);
                 $row->save();
-                $keptIds[] = $itemId;
+                $this->linkItemExpenses($document, $itemId, $item['expense_ids'] ?? [], $actorEmail);
             } else {
                 $created = DocumentItem::query()->create($attributes + ['document_id' => $document->id]);
-                $keptIds[] = (int) $created->id;
+                $this->linkItemExpenses($document, (int) $created->id, $item['expense_ids'] ?? [], $actorEmail);
             }
         }
+    }
 
-        $removed = $existing->keys()->map(static fn ($id): int => (int) $id)->diff($keptIds)->values()->all();
+    /**
+     * @param  list<int>  $expenseIds
+     */
+    private function linkItemExpenses(Document $document, int $itemId, array $expenseIds, string $actorEmail): void
+    {
+        if ($document->type === DocumentType::Receipt) {
+            return;
+        }
 
-        if ($removed !== []) {
-            DocumentItem::query()
-                ->where('document_id', $document->id)
-                ->whereIn('id', $removed)
-                ->delete();
+        $ids = $this->normalizeIds($expenseIds);
+
+        $current = DB::table('expenses')
+            ->where('document_item_id', $itemId)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id', 'document_item_id', 'deleted_at']);
+
+        foreach ($current as $linkedRow) {
+            $linkedId = (int) $linkedRow->id;
+
+            if (in_array($linkedId, $ids, true) || $linkedRow->deleted_at !== null) {
+                continue;
+            }
+
+            DB::table('expenses')
+                ->where('id', $linkedId)
+                ->update([
+                    'document_item_id' => null,
+                    'updated_at' => CarbonImmutable::now('UTC'),
+                ]);
+
+            $this->audit->log(
+                $actorEmail,
+                'expense_unlinked',
+                [
+                    'expense_id' => $linkedId,
+                    'document_id' => (int) $document->id,
+                    'document_item_id' => $itemId,
+                    'before' => ['document_item_id' => $itemId],
+                    'after' => ['document_item_id' => null],
+                ],
+                'expense',
+                $linkedId,
+            );
+        }
+
+        if ($ids === []) {
+            return;
+        }
+
+        $rows = DB::table('expenses')
+            ->whereIn('id', $ids)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id', 'code', 'category_id', 'client_id', 'schedule_id', 'document_item_id', 'deleted_at']);
+
+        $byId = [];
+
+        foreach ($rows as $row) {
+            $byId[(int) $row->id] = $row;
+        }
+
+        $categoryIds = collect($byId)->pluck('category_id')->filter()->unique()->values()->all();
+        $categoryNames = $categoryIds === []
+            ? []
+            : DB::table('expense_categories')->whereIn('id', $categoryIds)->pluck('name', 'id')->all();
+
+        $scheduleIds = collect($byId)->pluck('schedule_id')->filter()->unique()->values()->all();
+        $scheduleClients = $scheduleIds === []
+            ? []
+            : DB::table('schedules')
+                ->whereIn('id', $scheduleIds)
+                ->whereNull('deleted_at')
+                ->pluck('client_id', 'id')
+                ->all();
+
+        $documentClientId = $document->client_id !== null ? (int) $document->client_id : null;
+
+        foreach ($ids as $id) {
+            if (! isset($byId[$id])) {
+                throw ValidationException::withMessages([
+                    'items' => 'Pengeluaran yang dipilih tidak ditemukan atau sudah dihapus.',
+                ]);
+            }
+
+            $row = $byId[$id];
+
+            if ((int) ($row->document_item_id ?? 0) === $itemId) {
+                continue;
+            }
+
+            if ($row->deleted_at !== null) {
+                throw ValidationException::withMessages([
+                    'items' => "Pengeluaran {$row->code} sudah dihapus.",
+                ]);
+            }
+
+            if ($row->document_item_id !== null) {
+                throw ValidationException::withMessages([
+                    'items' => "Pengeluaran {$row->code} sudah tertaut ke item lain.",
+                ]);
+            }
+
+            $categoryName = mb_strtolower((string) ($categoryNames[(int) $row->category_id] ?? ''));
+
+            if ($categoryName !== 'sparepart') {
+                throw ValidationException::withMessages([
+                    'items' => "Pengeluaran {$row->code} bukan kategori sparepart dan tidak dapat ditagihkan.",
+                ]);
+            }
+
+            $resolvedClientId = $row->client_id !== null
+                ? (int) $row->client_id
+                : ($row->schedule_id !== null && isset($scheduleClients[(int) $row->schedule_id])
+                    ? (int) $scheduleClients[(int) $row->schedule_id]
+                    : null);
+
+            if ($resolvedClientId === null) {
+                throw ValidationException::withMessages([
+                    'items' => "Pengeluaran {$row->code} belum terhubung ke klien atau jadwal.",
+                ]);
+            }
+
+            if ($documentClientId === null || $resolvedClientId !== $documentClientId) {
+                throw ValidationException::withMessages([
+                    'items' => "Pengeluaran {$row->code} harus milik klien yang sama dengan dokumen.",
+                ]);
+            }
+
+            DB::table('expenses')
+                ->where('id', $id)
+                ->update([
+                    'document_item_id' => $itemId,
+                    'updated_at' => CarbonImmutable::now('UTC'),
+                ]);
+
+            $this->audit->log(
+                $actorEmail,
+                'expense_linked',
+                [
+                    'expense_id' => $id,
+                    'document_id' => (int) $document->id,
+                    'document_item_id' => $itemId,
+                    'before' => ['document_item_id' => null],
+                    'after' => ['document_item_id' => $itemId],
+                ],
+                'expense',
+                $id,
+            );
+        }
+    }
+
+    /**
+     * @param  list<int>  $itemIds
+     */
+    private function unlinkExpensesForItems(array $itemIds, string $actorEmail, ?int $documentId = null): void
+    {
+        if ($itemIds === []) {
+            return;
+        }
+
+        $rows = DB::table('expenses')
+            ->whereIn('document_item_id', $itemIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get(['id', 'document_item_id']);
+
+        foreach ($rows as $row) {
+            $expenseId = (int) $row->id;
+            $previousItemId = (int) $row->document_item_id;
+            $resolvedDocumentId = $documentId ?? DB::table('document_items')
+                ->where('id', $previousItemId)
+                ->value('document_id');
+
+            DB::table('expenses')
+                ->where('id', $expenseId)
+                ->update([
+                    'document_item_id' => null,
+                    'updated_at' => CarbonImmutable::now('UTC'),
+                ]);
+
+            $this->audit->log(
+                $actorEmail,
+                'expense_unlinked',
+                [
+                    'expense_id' => $expenseId,
+                    'document_id' => $resolvedDocumentId !== null ? (int) $resolvedDocumentId : null,
+                    'document_item_id' => $previousItemId,
+                    'before' => ['document_item_id' => $previousItemId],
+                    'after' => ['document_item_id' => null],
+                ],
+                'expense',
+                $expenseId,
+            );
         }
     }
 

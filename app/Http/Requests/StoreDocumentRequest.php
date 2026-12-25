@@ -140,6 +140,8 @@ class StoreDocumentRequest extends FormRequest
             'items.*.unit' => ['nullable', 'string', 'max:100'],
             'items.*.unit_price' => ['required', 'integer', 'min:0', 'max:'.$maxAmount],
             'items.*.position' => ['nullable', 'integer', 'min:0'],
+            'items.*.expense_ids' => ['nullable', 'array', 'max:200'],
+            'items.*.expense_ids.*' => ['integer', 'min:1'],
         ];
     }
 
@@ -214,6 +216,34 @@ class StoreDocumentRequest extends FormRequest
             if ($this->isDate($issuedOn) && $this->isDate($validUntil) && $validUntil < $issuedOn) {
                 $validator->errors()->add('valid_until', 'Masa berlaku tidak boleh sebelum tanggal penawaran.');
             }
+
+            $items = $this->input('items');
+
+            if (is_array($items)) {
+                $seenExpenseIds = [];
+
+                foreach ($items as $item) {
+                    if (! is_array($item) || ! isset($item['expense_ids']) || ! is_array($item['expense_ids'])) {
+                        continue;
+                    }
+
+                    foreach ($item['expense_ids'] as $expenseId) {
+                        if (! is_int($expenseId) && ! (is_string($expenseId) && ctype_digit($expenseId))) {
+                            continue;
+                        }
+
+                        $normalizedId = (int) $expenseId;
+
+                        if (isset($seenExpenseIds[$normalizedId])) {
+                            $validator->errors()->add('items', 'Pengeluaran yang sama tidak dapat ditautkan ke lebih dari satu item.');
+
+                            break 2;
+                        }
+
+                        $seenExpenseIds[$normalizedId] = true;
+                    }
+                }
+            }
         });
     }
 
@@ -251,6 +281,9 @@ class StoreDocumentRequest extends FormRequest
             'items.*.unit_price.required' => 'Harga satuan wajib diisi.',
             'items.*.unit_price.integer' => 'Harga satuan harus berupa rupiah bulat.',
             'items.*.unit_price.min' => 'Harga satuan tidak boleh negatif.',
+            'items.*.expense_ids.array' => 'Daftar pengeluaran tidak valid.',
+            'items.*.expense_ids.*.integer' => 'Pengeluaran tidak valid.',
+            'items.*.expense_ids.*.min' => 'Pengeluaran tidak valid.',
         ];
     }
 

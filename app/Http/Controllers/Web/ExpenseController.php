@@ -12,11 +12,14 @@ use App\Models\ExpenseCategory;
 use App\Models\Schedule;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Expenses\ExpenseService;
+use App\Services\Expenses\UnbilledExpenseService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -24,6 +27,7 @@ class ExpenseController extends Controller
 {
     public function __construct(
         private readonly ExpenseService $expenses,
+        private readonly UnbilledExpenseService $unbilled,
     ) {}
 
     public function index(Request $request): Response
@@ -58,6 +62,18 @@ class ExpenseController extends Controller
         $items = collect($paginator->items());
         $documentStatuses = $this->documentStatuses($items->pluck('document_item_id')->filter()->all());
 
+        $selectedIds = $this->idList($request->query('selected', []));
+        $selection = ['ids' => [], 'total' => '0', 'count' => 0];
+
+        if ($tab === 'belum_ditagihkan' && $selectedIds !== []) {
+            $selected = $this->unbilled->list(['ids' => $selectedIds]);
+            $selection = [
+                'ids' => array_map(static fn (array $row): int => (int) $row['id'], $selected['rows']),
+                'total' => (string) $selected['total'],
+                'count' => (int) $selected['count'],
+            ];
+        }
+
         return Inertia::render('Expenses/Index', [
             'filters' => $filters,
             'expenses' => [
@@ -74,6 +90,7 @@ class ExpenseController extends Controller
                 'total' => $paginator->total(),
             ],
             'total' => (string) $result['total'],
+            'selection' => $selection,
             'counts' => $result['counts'],
             'categories' => ExpenseCategory::query()
                 ->orderBy('name')
@@ -113,6 +130,43 @@ class ExpenseController extends Controller
         return redirect()
             ->route('expenses.index')
             ->with('status', "Pengeluaran {$expense->code} berhasil dicatat.");
+    }
+
+    public function bill(Request $request): RedirectResponse
+    {
+        Gate::authorize('viewAny', Expense::class);
+
+        $validated = $request->validate([
+            'type' => ['required', Rule::in(['invoice', 'quote'])],
+            'expense_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'expense_ids.*' => ['integer', 'min:1'],
+        ], [
+            'type.required' => 'Pilih jenis dokumen yang akan dibuat.',
+            'type.in' => 'Jenis dokumen tidak dikenal.',
+            'expense_ids.required' => 'Pilih minimal satu pengeluaran yang belum ditagihkan.',
+            'expense_ids.array' => 'Pilihan pengeluaran tidak valid.',
+            'expense_ids.min' => 'Pilih minimal satu pengeluaran yang belum ditagihkan.',
+            'expense_ids.*.integer' => 'Pengeluaran tidak valid.',
+            'expense_ids.*.min' => 'Pengeluaran tidak valid.',
+        ]);
+
+        $expenseIds = array_values(array_unique(array_map(
+            static fn ($id): int => (int) $id,
+            $validated['expense_ids'],
+        )));
+
+        try {
+            $this->unbilled->prefillItems($expenseIds);
+        } catch (ValidationException $exception) {
+            return redirect()
+                ->route('expenses.index', ['tab' => 'belum_ditagihkan'])
+                ->withErrors($exception->errors());
+        }
+
+        return redirect()->route('documents.create', [
+            'type' => (string) $validated['type'],
+            'from_expenses' => $expenseIds,
+        ]);
     }
 
     public function edit(Expense $expense): Response
@@ -227,13 +281,16 @@ class ExpenseController extends Controller
             $statusLabel = 'Lunas';
         }
 
+        $resolvedClientId = $expense->client_id ?? $expense->schedule?->client_id;
+        $resolvedClientName = $expense->client?->name ?? $expense->schedule?->client?->name;
+
         return [
             'id' => (int) $expense->id,
             'code' => $expense->code,
             'category_id' => (int) $expense->category_id,
             'category_name' => $categoryName,
-            'client_id' => $expense->client_id,
-            'client_name' => $expense->client?->name,
+            'client_id' => $resolvedClientId !== null ? (int) $resolvedClientId : null,
+            'client_name' => $resolvedClientName,
             'schedule_id' => $expense->schedule_id,
             'schedule_code' => $expense->schedule?->code,
             'amount' => (int) $expense->amount,
@@ -337,5 +394,33 @@ class ExpenseController extends Controller
         $text = trim((string) $value);
 
         return ctype_digit($text) ? $text : '';
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function idList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $value = explode(',', $value);
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        $ids = [];
+
+        foreach ($value as $item) {
+            if (is_int($item) || (is_string($item) && ctype_digit(trim($item)))) {
+                $id = (int) $item;
+
+                if ($id > 0) {
+                    $ids[] = $id;
+                }
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 }

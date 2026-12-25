@@ -24,6 +24,22 @@ interface DocumentItemData {
     unit: string | null;
     unit_price: number;
     position: number;
+    expense_ids?: number[];
+}
+
+interface PrefillItem {
+    type: string;
+    description: string;
+    qty: string;
+    unit: string;
+    unit_price: string;
+    expense_ids: number[];
+}
+
+interface PrefillData {
+    client_id: number;
+    schedule_id: number | null;
+    items: PrefillItem[];
 }
 
 interface ServerTotals {
@@ -101,6 +117,7 @@ interface Props extends PageProps {
     itemTypes: ItemTypeOption[];
     unitSuggestions: string[];
     itemSuggestions: string[];
+    prefill?: PrefillData | null;
 }
 
 interface FormData {
@@ -158,8 +175,19 @@ function LockIcon() {
 }
 
 export default function DocumentForm() {
-    const { auth, nav, document, type, clients, schedules, defaults, itemTypes, unitSuggestions, itemSuggestions } =
-        usePage<Props>().props;
+    const {
+        auth,
+        nav,
+        document,
+        type,
+        clients,
+        schedules,
+        defaults,
+        itemTypes,
+        unitSuggestions,
+        itemSuggestions,
+        prefill,
+    } = usePage<Props>().props;
     const editing = document !== null;
     const docType = document?.type ?? type;
     const isInvoice = docType === 'invoice';
@@ -198,14 +226,30 @@ export default function DocumentForm() {
               qty: item.qty,
               unit: item.unit ?? '',
               unit_price: String(item.unit_price),
+              expense_ids: item.expense_ids ?? [],
           }))
-        : [emptyItemRow(itemTypes[0]?.value ?? 'jasa')];
+        : prefill && prefill.items.length > 0
+          ? prefill.items.map((item) => ({
+                key: nextItemRowKey(),
+                id: null,
+                type: item.type,
+                description: item.description,
+                qty: item.qty,
+                unit: item.unit,
+                unit_price: item.unit_price,
+                expense_ids: item.expense_ids,
+            }))
+          : [emptyItemRow(itemTypes[0]?.value ?? 'jasa')];
 
     const form = useForm<FormData>({
         type: docType,
-        client_id: document ? String(document.client_id) : '',
+        client_id: document ? String(document.client_id) : prefill ? String(prefill.client_id) : '',
         contact_id: document?.contact_id ? String(document.contact_id) : '',
-        schedule_id: document?.schedule_id ? String(document.schedule_id) : '',
+        schedule_id: document?.schedule_id
+            ? String(document.schedule_id)
+            : prefill?.schedule_id
+              ? String(prefill.schedule_id)
+              : '',
         subject: document?.subject ?? '',
         job_location: document?.job_location ?? '',
         issued_on: initialIssuedOn,
@@ -350,6 +394,7 @@ export default function DocumentForm() {
                 unit: item.unit.trim() === '' ? null : item.unit.trim(),
                 unit_price: item.unit_price,
                 position: index,
+                expense_ids: item.expense_ids ?? [],
             })),
             version: data.version,
         }));

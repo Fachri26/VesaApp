@@ -14,6 +14,7 @@ export interface ItemRow {
     qty: string;
     unit: string;
     unit_price: string;
+    expense_ids?: number[];
 }
 
 export interface ItemTypeOption {
@@ -48,6 +49,7 @@ export function emptyItemRow(defaultType: string): ItemRow {
         qty: '1',
         unit: '',
         unit_price: '',
+        expense_ids: [],
     };
 }
 
@@ -128,6 +130,14 @@ export default function ItemEditor({
 
                         return (
                             <li key={row.key} className="rounded-control border border-outline p-3">
+                                {(row.expense_ids ?? []).map((expenseId) => (
+                                    <input
+                                        key={expenseId}
+                                        type="hidden"
+                                        name={`items[${index}][expense_ids][]`}
+                                        value={expenseId}
+                                    />
+                                ))}
                                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-label font-medium text-text">Baris {index + 1}</span>
                                     {!disabled ? (
