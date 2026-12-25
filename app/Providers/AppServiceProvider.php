@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Telegram\TelegramBotFactory;
 use App\Services\Messaging\Telegram\TelegramChannel;
+use App\Services\Parser\Ai\AiParser;
+use App\Services\Parser\Ai\GeminiParser;
 use App\Services\Telegram\Pipeline\MessagePipeline;
 use App\Services\Telegram\Pipeline\NullMessagePipeline;
 use App\Support\TelegramMode;
@@ -29,6 +31,15 @@ class AppServiceProvider extends ServiceProvider
         ));
 
         $this->app->bind(MessagePipeline::class, NullMessagePipeline::class);
+
+        $this->app->bind(AiParser::class, function ($app) {
+            $provider = (string) config('ai.provider', 'gemini');
+
+            return match ($provider) {
+                'gemini' => $app->make(GeminiParser::class),
+                default => throw new \InvalidArgumentException("Penyedia AI tidak dikenal: {$provider}."),
+            };
+        });
     }
 
     /**

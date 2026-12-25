@@ -1,0 +1,94 @@
+[
+  {
+    "input": "[0] TEKNISI: Bu Contoh minta servis laptop besok pagi\n[1] KLIEN-1: Baik pak",
+    "output": {
+      "entries": [
+        {
+          "jenis": "jadwal",
+          "klien": {"placeholder": "KLIEN-DIKENAL-1", "nama_mentah": null},
+          "tanggal": {"teks": "besok", "bubble_index": 0},
+          "waktu": {"teks": "pagi", "penanda_salat": null, "keterangan": null, "bubble_index": 0},
+          "lokasi": null,
+          "masalah": "servis laptop",
+          "pekerjaan": "laptop_komputer",
+          "nominal": {"teks": null, "bubble_index": null},
+          "kategori": null,
+          "nama_barang": null,
+          "pemasok": null,
+          "status_bayar": null,
+          "keyakinan": {"jenis": 0.95, "klien": 0.9, "tanggal": 0.9, "waktu": 0.8, "nominal": 0.0, "kategori": 0.0, "keseluruhan": 0.9},
+          "catatan": null
+        }
+      ]
+    }
+  },
+  {
+    "input": "[0] TEKNISI: Rabu, abis zuhur saya ke rumah Bu Contoh\n[1] KLIEN-1: Siap",
+    "output": {
+      "entries": [
+        {
+          "jenis": "jadwal",
+          "klien": {"placeholder": "KLIEN-DIKENAL-1", "nama_mentah": null},
+          "tanggal": {"teks": "Rabu", "bubble_index": 0},
+          "waktu": {"teks": null, "penanda_salat": "zuhur", "keterangan": "setelah", "bubble_index": 0},
+          "lokasi": null,
+          "masalah": null,
+          "pekerjaan": null,
+          "nominal": {"teks": null, "bubble_index": null},
+          "kategori": null,
+          "nama_barang": null,
+          "pemasok": null,
+          "status_bayar": null,
+          "keyakinan": {"jenis": 0.95, "klien": 0.9, "tanggal": 0.9, "waktu": 0.9, "nominal": 0.0, "kategori": 0.0, "keseluruhan": 0.9},
+          "catatan": null
+        }
+      ]
+    }
+  },
+  {
+    "input": "[0] TEKNISI: beli ram 250rb buat KLIEN-DIKENAL-1\n[1] KLIEN-1: Makasih",
+    "output": {
+      "entries": [
+        {
+          "jenis": "pengeluaran",
+          "klien": {"placeholder": "KLIEN-DIKENAL-1", "nama_mentah": null},
+          "tanggal": {"teks": null, "bubble_index": null},
+          "waktu": {"teks": null, "penanda_salat": null, "keterangan": null, "bubble_index": null},
+          "lokasi": null,
+          "masalah": null,
+          "pekerjaan": null,
+          "nominal": {"teks": "250rb", "bubble_index": 0},
+          "kategori": "sparepart",
+          "nama_barang": "ram",
+          "pemasok": null,
+          "status_bayar": null,
+          "keyakinan": {"jenis": 0.95, "klien": 0.9, "tanggal": 0.0, "waktu": 0.0, "nominal": 0.95, "kategori": 0.8, "keseluruhan": 0.9},
+          "catatan": null
+        }
+      ]
+    }
+  },
+  {
+    "input": "[0] TEKNISI: halo\n[1] KLIEN-1: makasih ya infonya",
+    "output": {
+      "entries": [
+        {
+          "jenis": "tidak_ada",
+          "klien": {"placeholder": null, "nama_mentah": null},
+          "tanggal": {"teks": null, "bubble_index": null},
+          "waktu": {"teks": null, "penanda_salat": null, "keterangan": null, "bubble_index": null},
+          "lokasi": null,
+          "masalah": null,
+          "pekerjaan": null,
+          "nominal": {"teks": null, "bubble_index": null},
+          "kategori": null,
+          "nama_barang": null,
+          "pemasok": null,
+          "status_bayar": null,
+          "keyakinan": {"jenis": 0.9, "klien": 0.0, "tanggal": 0.0, "waktu": 0.0, "nominal": 0.0, "kategori": 0.0, "keseluruhan": 0.9},
+          "catatan": null
+        }
+      ]
+    }
+  }
+]
