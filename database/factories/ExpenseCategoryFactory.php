@@ -16,6 +16,7 @@ class ExpenseCategoryFactory extends Factory
     {
         return [
             'name' => 'kategori '.fake()->unique()->numerify('###'),
+            'is_active' => true,
         ];
     }
 }

@@ -7,6 +7,8 @@ use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\ConflictController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
+use App\Http\Controllers\Web\ExpenseCategoryController;
+use App\Http\Controllers\Web\ExpenseController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -40,6 +42,16 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::delete('/klien/{client}', [ClientController::class, 'destroy'])->name('clients.destroy');
     Route::post('/klien/{client}/kontak/{contact}', [ClientContactController::class, 'attach'])->name('clients.contacts.attach');
     Route::delete('/klien/{client}/kontak/{contact}', [ClientContactController::class, 'detach'])->name('clients.contacts.detach');
+
+    Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
+    Route::get('/pengeluaran/baru', [ExpenseController::class, 'create'])->name('expenses.create');
+    Route::post('/pengeluaran', [ExpenseController::class, 'store'])->name('expenses.store');
+    Route::get('/pengeluaran/kategori', [ExpenseCategoryController::class, 'index'])->name('expenses.categories.index');
+    Route::post('/pengeluaran/kategori', [ExpenseCategoryController::class, 'store'])->name('expenses.categories.store');
+    Route::put('/pengeluaran/kategori/{category}', [ExpenseCategoryController::class, 'update'])->name('expenses.categories.update');
+    Route::get('/pengeluaran/{expense}/ubah', [ExpenseController::class, 'edit'])->name('expenses.edit');
+    Route::put('/pengeluaran/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
+    Route::delete('/pengeluaran/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
 
     Route::get('/kontak/baru', [ContactController::class, 'create'])->name('contacts.create');
     Route::post('/kontak', [ContactController::class, 'store'])->name('contacts.store');

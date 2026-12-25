@@ -87,4 +87,9 @@ class Expense extends Model
     {
         return $this->belongsTo(Schedule::class);
     }
+
+    public function documentItem(): BelongsTo
+    {
+        return $this->belongsTo(DocumentItem::class);
+    }
 }

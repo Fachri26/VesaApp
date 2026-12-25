@@ -14,7 +14,7 @@ export const MENU_ITEMS: MenuItem[] = [
     { label: 'Beranda', href: '/beranda' },
     { label: 'Jadwal', href: null },
     { label: 'Perlu ditinjau', href: null, badgeKey: 'reviewCount' },
-    { label: 'Pengeluaran', href: null },
+    { label: 'Pengeluaran', href: '/pengeluaran' },
     { label: 'Klien', href: '/klien' },
     { label: 'Dokumen', href: null },
     { label: 'Piutang', href: null },

@@ -16,11 +16,13 @@ class ExpenseCategory extends Model
 
     protected $fillable = [
         'name',
+        'is_active',
     ];
 
     protected function casts(): array
     {
         return [
+            'is_active' => 'boolean',
             'created_at' => 'datetime',
         ];
     }
