@@ -1,6 +1,6 @@
 # VesaApp
 
-Aplikasi pencatatan usaha servis dan instalasi keluarga: bot Telegram untuk teknisi, web admin, dan portal klien baca-saja (Fase 4).
+Aplikasi pencatatan usaha servis: bot Telegram untuk teknisi, web admin, dan portal klien baca-saja (Fase 4).
 
 Acuan implementasi ada di `docs/TASKS.md` dan PRD di `docs/PRD___Sistem_Pencatatan_Usaha_Servis_dan_Instalasi_Keluarga__Draf_v1_0___export_.md`. Aturan wajib pengembang ada di `AGENTS.md`.
 
