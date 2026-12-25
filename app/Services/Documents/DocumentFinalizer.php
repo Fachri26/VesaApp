@@ -8,6 +8,7 @@ use App\Models\Document;
 use App\Models\DocumentSnapshot;
 use App\Services\Documents\Pdf\DocumentPdfRenderer;
 use App\Services\Documents\Pdf\PdfPayloadBuilder;
+use App\Services\Payments\PaymentLedger;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use OverflowException;

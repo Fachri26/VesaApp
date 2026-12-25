@@ -8,4 +8,5 @@ enum EntryType: string
     case Expense = 'expense';
     case Document = 'document';
     case Client = 'client';
+    case Payment = 'payment';
 }

@@ -150,7 +150,7 @@ describe('Documents/Show', () => {
             expect(screen.getByRole('button', { name: 'Buka kunci' })).toBeEnabled();
             expect(screen.getByRole('button', { name: 'Ganti dengan dokumen baru' })).toBeDisabled();
             expect(screen.getByRole('button', { name: 'Batalkan invoice' })).toBeDisabled();
-            expect(screen.getByRole('button', { name: 'Catat pembayaran' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Catat pembayaran' })).toBeEnabled();
 
             fireEvent.click(screen.getByRole('button', { name: 'Buka kunci' }));
 
@@ -174,6 +174,191 @@ describe('Documents/Show', () => {
         } finally {
             Object.assign(props.document, original);
         }
+    });
+
+    it('invoice Terkirim dapat mencatat pembayaran, menandai menunggu cair, dan membatalkan invoice', () => {
+        const originalDocument = { ...props.document };
+        const originalSummary = { ...props.payment_summary };
+        const originalPayments = props.payments;
+
+        try {
+            Object.assign(props.document, {
+                number: 'INV-2026-0041',
+                display_number: 'INV-2026-0041',
+                status: 'Terkirim',
+                version: 2,
+                locked: true,
+                is_draft: false,
+                is_unlocked: false,
+                can_finalize: false,
+                can_edit: false,
+                can_unlock: true,
+                can_replace: true,
+                can_record_payment: true,
+                can_mark_waiting: true,
+                can_cancel: true,
+                finalized_at: '2026-12-12T02:42:00Z',
+                finalized_by: 'admin@contoh.test',
+            });
+            Object.assign(props.payment_summary, { net: 0, remaining: 1_250_000, overpaid: 0, sisa: '1250000', kredit: '0' });
+            (props as { payments: typeof originalPayments }).payments = [];
+
+            postMock.mockImplementation(
+                (_url: string, _data: unknown, options?: { onSuccess?: () => void; onFinish?: () => void }) => {
+                    options?.onSuccess?.();
+                    options?.onFinish?.();
+                },
+            );
+
+            render(<DocumentShow />);
+
+            expect(screen.getByRole('button', { name: 'Batalkan invoice' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Tandai menunggu cair' })).toBeEnabled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Catat pembayaran' }));
+
+            const paymentDialog = screen.getByRole('dialog');
+            expect(paymentDialog).toHaveTextContent('Catat pembayaran');
+            expect(paymentDialog).toHaveTextContent('Sisa tagihan Rp 1.250.000');
+
+            fireEvent.change(within(paymentDialog).getByLabelText(/Nominal/), { target: { value: '200000' } });
+            fireEvent.click(within(paymentDialog).getByRole('button', { name: 'Simpan pembayaran' }));
+
+            expect(postMock).toHaveBeenCalledWith(
+                '/dokumen/41/pembayaran',
+                expect.objectContaining({
+                    amount: '200000',
+                    method: 'transfer',
+                    as_overpayment: false,
+                    confirm_similar: false,
+                }),
+                expect.objectContaining({ preserveScroll: true }),
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'Tandai menunggu cair' }));
+
+            expect(postMock).toHaveBeenCalledWith(
+                '/dokumen/41/menunggu-cair',
+                {},
+                expect.objectContaining({ preserveScroll: true }),
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'Batalkan invoice' }));
+
+            const cancelDialog = screen.getByRole('dialog');
+            expect(cancelDialog).toHaveTextContent('Batalkan invoice ini?');
+            fireEvent.change(within(cancelDialog).getByLabelText(/Alasan pembatalan/), {
+                target: { value: 'Klien membatalkan pekerjaan' },
+            });
+            fireEvent.click(within(cancelDialog).getByRole('button', { name: 'Ya, batalkan invoice' }));
+
+            expect(postMock).toHaveBeenCalledWith(
+                '/dokumen/41/batalkan',
+                { reason: 'Klien membatalkan pekerjaan' },
+                expect.objectContaining({ preserveScroll: true }),
+            );
+        } finally {
+            Object.assign(props.document, originalDocument);
+            Object.assign(props.payment_summary, originalSummary);
+            (props as { payments: typeof originalPayments }).payments = originalPayments;
+        }
+    });
+
+    it('menampilkan dialog kelebihan bayar dan pembayaran mirip lalu mengirim ulang dengan penanda', () => {
+        const originalDocument = { ...props.document };
+
+        try {
+            Object.assign(props.document, {
+                number: 'INV-2026-0041',
+                display_number: 'INV-2026-0041',
+                status: 'Dibayar sebagian',
+                version: 3,
+                locked: true,
+                is_draft: false,
+                is_unlocked: false,
+                can_finalize: false,
+                can_edit: false,
+                can_unlock: true,
+                can_replace: false,
+            });
+
+            render(<DocumentShow />);
+
+            postMock.mockImplementationOnce(
+                (_url: string, _data: unknown, options: { onError?: (errors: Record<string, string>) => void; onFinish?: () => void }) => {
+                    options.onError?.({ overpayment: 'Pembayaran melebihi sisa tagihan sebesar Rp 125.000.' });
+                    options.onFinish?.();
+                },
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'Catat pembayaran' }));
+            let dialog = screen.getByRole('dialog');
+            fireEvent.change(within(dialog).getByLabelText(/Nominal/), { target: { value: '500000' } });
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan pembayaran' }));
+
+            dialog = screen.getByRole('dialog');
+            expect(dialog).toHaveTextContent('Catat sebagai kelebihan bayar?');
+            expect(dialog).toHaveTextContent('Rp 125.000');
+
+            postMock.mockImplementationOnce(
+                (_url: string, _data: unknown, options: { onSuccess?: () => void; onFinish?: () => void }) => {
+                    options.onSuccess?.();
+                    options.onFinish?.();
+                },
+            );
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Catat sebagai kelebihan bayar' }));
+
+            expect(postMock).toHaveBeenLastCalledWith(
+                '/dokumen/41/pembayaran',
+                expect.objectContaining({ amount: '500000', as_overpayment: true }),
+                expect.objectContaining({ preserveScroll: true }),
+            );
+
+            postMock.mockImplementationOnce(
+                (_url: string, _data: unknown, options: { onError?: (errors: Record<string, string>) => void; onFinish?: () => void }) => {
+                    options.onError?.({ similar: 'Pembayaran mirip sudah tercatat.' });
+                    options.onFinish?.();
+                },
+            );
+
+            fireEvent.click(screen.getByRole('button', { name: 'Catat pembayaran' }));
+            dialog = screen.getByRole('dialog');
+            fireEvent.change(within(dialog).getByLabelText(/Nominal/), { target: { value: '200000' } });
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Simpan pembayaran' }));
+
+            dialog = screen.getByRole('dialog');
+            expect(dialog).toHaveTextContent('Pembayaran mirip terdeteksi');
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Tetap simpan' }));
+
+            expect(postMock).toHaveBeenLastCalledWith(
+                '/dokumen/41/pembayaran',
+                expect.objectContaining({ amount: '200000', confirm_similar: true }),
+                expect.objectContaining({ preserveScroll: true }),
+            );
+        } finally {
+            Object.assign(props.document, originalDocument);
+        }
+    });
+
+    it('tombol Balikkan membuka dialog beralasan dan mengirim permintaan pembalik', () => {
+        render(<DocumentShow />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Balikkan' }));
+
+        const dialog = screen.getByRole('dialog');
+        expect(dialog).toHaveTextContent('Balikkan pembayaran ini?');
+        expect(dialog).toHaveTextContent('Rp 500.000');
+
+        fireEvent.change(within(dialog).getByLabelText(/Alasan pembalikan/), {
+            target: { value: 'Salah nominal pembayaran' },
+        });
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, balikkan pembayaran' }));
+
+        expect(postMock).toHaveBeenCalledWith(
+            '/pembayaran/31/balik',
+            { reason: 'Salah nominal pembayaran' },
+            expect.objectContaining({ preserveScroll: true }),
+        );
     });
 
     it('dokumen dengan kunci terbuka menampilkan banner, tombol Ubah dokumen, dan Finalkan ulang', () => {

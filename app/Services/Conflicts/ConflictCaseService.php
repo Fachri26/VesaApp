@@ -26,7 +26,7 @@ class ConflictCaseService
     public function open(
         ConflictKind|string $kind,
         EntryType|string $entryType,
-        int $entryId,
+        ?int $entryId,
         array $proposed = [],
         ?int $parseResultId = null,
         string $actor = 'system',

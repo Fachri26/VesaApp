@@ -15,6 +15,7 @@ use App\Http\Controllers\Web\DocumentFinalizeController;
 use App\Http\Controllers\Web\DocumentUnlockController;
 use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
+use App\Http\Controllers\Web\PaymentController;
 use App\Http\Controllers\Web\SettingsController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -78,6 +79,18 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
         ->name('documents.pdf.version');
     Route::post('/dokumen/{document}/buka-kunci', [DocumentUnlockController::class, 'unlock'])->name('documents.unlock');
     Route::post('/dokumen/{document}/ganti-baru', [DocumentUnlockController::class, 'replace'])->name('documents.replace');
+    Route::post('/dokumen/{document}/pembayaran', [PaymentController::class, 'store'])
+        ->middleware('throttle:payment')
+        ->name('payments.store');
+    Route::post('/dokumen/{document}/menunggu-cair', [DocumentController::class, 'markWaiting'])
+        ->middleware('throttle:payment')
+        ->name('documents.waiting');
+    Route::post('/dokumen/{document}/batalkan', [DocumentController::class, 'cancel'])
+        ->middleware('throttle:payment')
+        ->name('documents.cancel');
+    Route::post('/pembayaran/{payment}/balik', [PaymentController::class, 'reverse'])
+        ->middleware('throttle:payment')
+        ->name('payments.reverse');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
     Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');

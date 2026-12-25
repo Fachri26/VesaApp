@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Services\Documents;
+namespace App\Services\Payments;
 
 use App\Exceptions\Documents\DocumentLockedException;
 use App\Exceptions\Documents\InvalidTransitionException;
@@ -37,12 +37,31 @@ class PaymentLedger
     }
 
     /**
+     * Sisa tagihan = total invoice - pembayaran bersih (integer rupiah).
+     */
+    public function sisa(int $invoiceId): int
+    {
+        $row = DB::selectOne(
+            'SELECT d.total - COALESCE((
+                SELECT SUM(CASE WHEN p.reversal_of_id IS NULL THEN p.amount ELSE -p.amount END)
+                  FROM public.payments p
+                 WHERE p.invoice_id = d.id
+            ), 0) AS sisa
+               FROM public.documents d
+              WHERE d.id = ?',
+            [$invoiceId],
+        );
+
+        return $row === null ? 0 : (int) $row->sisa;
+    }
+
+    /**
      * @template T
      *
      * @param  callable(): T  $callback
      * @return T
      */
-    private function run(callable $callback): mixed
+    public function run(callable $callback): mixed
     {
         try {
             return DB::transaction(static fn () => $callback());
