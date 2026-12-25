@@ -10,6 +10,7 @@
         "ext-intl": "*",
         "ext-mbstring": "*",
         "ext-pdo_pgsql": "*",
+        "dompdf/dompdf": "^3.1",
         "inertiajs/inertia-laravel": "^3.0",
         "laravel/framework": "^13.0",
         "laravel/socialite": "^5.33",
