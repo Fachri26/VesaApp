@@ -5,6 +5,7 @@ namespace App\Services\Documents;
 use App\Enums\DocumentType;
 use App\Models\Document;
 use App\Services\Business\BusinessProfileService;
+use App\Services\Payments\PaymentLedger;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 

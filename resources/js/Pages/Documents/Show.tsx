@@ -3,6 +3,10 @@ import { Link, router, usePage } from '@inertiajs/react';
 import AppLayout from '../../Layouts/AppLayout';
 import Button from '../../Components/Button';
 import ConfirmDialog from '../../Components/ConfirmDialog';
+import OverpaymentDialog from '../../Components/Payments/OverpaymentDialog';
+import PaymentForm from '../../Components/Payments/PaymentForm';
+import type { PaymentFormPayload } from '../../Components/Payments/PaymentForm';
+import PaymentTimeline from '../../Components/Payments/PaymentTimeline';
 import StatusBadge from '../../Components/StatusBadge';
 import Toast from '../../Components/Toast';
 import { formatJamWib, formatRupiah, formatTanggal, formatTanggalTabel } from '../../lib/format';
@@ -22,6 +26,9 @@ interface DocumentData {
     can_edit: boolean;
     can_unlock?: boolean;
     can_replace?: boolean;
+    can_record_payment?: boolean;
+    can_mark_waiting?: boolean;
+    can_cancel?: boolean;
     can_delete: boolean;
     can_convert: boolean;
     subject: string | null;
@@ -90,22 +97,23 @@ interface Props extends PageProps {
     items: ItemRow[];
     totals: { subtotal: number; discount: number; tax: number; total: number };
     payments: PaymentRow[];
-    payment_summary: { net: number; remaining: number; overpaid: number };
+    payment_summary: {
+        net: number;
+        remaining: number;
+        overpaid: number;
+        sisa?: string;
+        kredit?: string;
+    };
     versions: VersionRow[];
     next_number: string | null;
     download_url: string;
+    today?: string;
 }
 
 const TYPE_LABEL: Record<string, string> = {
     invoice: 'invoice',
     quote: 'penawaran',
     receipt: 'kwitansi',
-};
-
-const METHOD_LABEL: Record<string, string> = {
-    tunai: 'Tunai',
-    transfer: 'Transfer bank',
-    lainnya: 'Lainnya',
 };
 
 function LockIcon() {
@@ -138,16 +146,13 @@ function formatTimestamp(value: string | null): string {
     return `${formatTanggalTabel(value)} · ${formatJamWib(value)}`;
 }
 
-function methodLabel(method: string): string {
-    return METHOD_LABEL[method] ?? method;
-}
-
 export default function DocumentShow() {
     const page = usePage<Props>();
     const { auth, nav, document, items, totals, payments, payment_summary, versions, next_number, download_url } = page.props;
     const flash = (page as unknown as { flash?: Record<string, unknown> }).flash;
     const errors = page.props.errors as Record<string, string> | undefined;
     const flashStatus = typeof flash?.status === 'string' ? flash.status : null;
+    const flashWarning = typeof flash?.warning === 'string' ? flash.warning : null;
 
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [unlockOpen, setUnlockOpen] = useState(false);
@@ -156,6 +161,17 @@ export default function DocumentShow() {
     const [unlocking, setUnlocking] = useState(false);
     const [replacing, setReplacing] = useState(false);
     const [toast, setToast] = useState<{ message: string; tone: 'success' | 'danger' } | null>(null);
+    const [paymentOpen, setPaymentOpen] = useState(false);
+    const [paymentProcessing, setPaymentProcessing] = useState(false);
+    const [paymentServerErrors, setPaymentServerErrors] = useState<Record<string, string>>({});
+    const [lastPaymentPayload, setLastPaymentPayload] = useState<PaymentFormPayload | null>(null);
+    const [overpaymentMessage, setOverpaymentMessage] = useState<string | null>(null);
+    const [similarMessage, setSimilarMessage] = useState<string | null>(null);
+    const [reverseTarget, setReverseTarget] = useState<PaymentRow | null>(null);
+    const [reversing, setReversing] = useState(false);
+    const [cancelOpen, setCancelOpen] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
+    const [markingWaiting, setMarkingWaiting] = useState(false);
 
     const typeLabel = TYPE_LABEL[document.type] ?? 'dokumen';
     const typeTitle = typeLabel.charAt(0).toUpperCase() + typeLabel.slice(1);
@@ -167,6 +183,159 @@ export default function DocumentShow() {
     const replaceBlockedTitle = isInvoice
         ? 'Invoice yang masih memiliki pembayaran bersih tidak dapat diganti dengan dokumen baru.'
         : 'Dokumen ini belum dapat diganti dengan dokumen baru.';
+
+    const payableStatuses = ['Draft', 'Terkirim', 'Menunggu Cair', 'Dibayar sebagian'];
+    const canRecordPayment = isInvoice && (document.can_record_payment ?? payableStatuses.includes(document.status));
+    const canMarkWaiting =
+        isInvoice && (document.can_mark_waiting ?? (document.status === 'Terkirim' && !document.is_unlocked));
+    const canCancelInvoice =
+        isInvoice &&
+        !document.is_draft &&
+        (document.can_cancel ??
+            (!document.is_unlocked &&
+                (document.status === 'Terkirim' || document.status === 'Menunggu Cair') &&
+                payment_summary.net === 0));
+    const canReversePayments = isInvoice && document.status !== 'Dibatalkan';
+    const sisaDisplay = payment_summary.sisa ?? String(payment_summary.remaining ?? 0);
+    const kreditDisplay = payment_summary.kredit ?? String(payment_summary.overpaid ?? 0);
+    const hasCredit = payment_summary.overpaid > 0 || (kreditDisplay !== '' && kreditDisplay !== '0');
+    const today =
+        page.props.today ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+    const submitPayment = (
+        payload: PaymentFormPayload,
+        flags: { asOverpayment?: boolean; confirmSimilar?: boolean } = {},
+    ) => {
+        setPaymentProcessing(true);
+        setPaymentServerErrors({});
+        setLastPaymentPayload(payload);
+
+        router.post(
+            `/dokumen/${document.id}/pembayaran`,
+            {
+                paid_on: payload.paid_on,
+                amount: payload.amount,
+                method: payload.method,
+                notes: payload.notes ?? '',
+                as_overpayment: Boolean(flags.asOverpayment),
+                confirm_similar: Boolean(flags.confirmSimilar),
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setPaymentOpen(false);
+                    setOverpaymentMessage(null);
+                    setSimilarMessage(null);
+                    setLastPaymentPayload(null);
+                },
+                onError: (serverErrors) => {
+                    const failure = serverErrors as Record<string, string>;
+
+                    if (failure.overpayment) {
+                        setPaymentOpen(false);
+                        setOverpaymentMessage(failure.overpayment);
+                        return;
+                    }
+
+                    if (failure.similar) {
+                        setPaymentOpen(false);
+                        setSimilarMessage(failure.similar);
+                        return;
+                    }
+
+                    setPaymentServerErrors(failure);
+                    setPaymentOpen(true);
+                },
+                onFinish: () => {
+                    setPaymentProcessing(false);
+                },
+            },
+        );
+    };
+
+    const submitReverse = (reason: string) => {
+        if (!reverseTarget) {
+            return;
+        }
+
+        setReversing(true);
+        setToast(null);
+
+        router.post(
+            `/pembayaran/${reverseTarget.id}/balik`,
+            { reason },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setReverseTarget(null);
+                },
+                onError: (serverErrors) => {
+                    setReverseTarget(null);
+                    setToast({
+                        message:
+                            serverErrors.payment ??
+                            serverErrors.reason ??
+                            'Pembayaran gagal dibalik. Silakan coba lagi.',
+                        tone: 'danger',
+                    });
+                },
+                onFinish: () => {
+                    setReversing(false);
+                },
+            },
+        );
+    };
+
+    const submitCancel = (reason: string) => {
+        setCancelling(true);
+        setToast(null);
+
+        router.post(
+            `/dokumen/${document.id}/batalkan`,
+            { reason },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setCancelOpen(false);
+                },
+                onError: (serverErrors) => {
+                    setCancelOpen(false);
+                    setToast({
+                        message:
+                            serverErrors.reason ??
+                            serverErrors.document ??
+                            'Invoice gagal dibatalkan. Silakan coba lagi.',
+                        tone: 'danger',
+                    });
+                },
+                onFinish: () => {
+                    setCancelling(false);
+                },
+            },
+        );
+    };
+
+    const submitMarkWaiting = () => {
+        setMarkingWaiting(true);
+        setToast(null);
+
+        router.post(
+            `/dokumen/${document.id}/menunggu-cair`,
+            {},
+            {
+                preserveScroll: true,
+                onError: (serverErrors) => {
+                    setToast({
+                        message: serverErrors.document ?? 'Status invoice gagal diubah. Silakan coba lagi.',
+                        tone: 'danger',
+                    });
+                },
+                onFinish: () => {
+                    setMarkingWaiting(false);
+                },
+            },
+        );
+    };
 
     const submitUnlock = (reason: string) => {
         setUnlocking(true);
@@ -320,12 +489,15 @@ export default function DocumentShow() {
                         </Button>
                     ) : null}
 
-                    {isInvoice && !document.is_draft ? (
-                        <Button
-                            disabled
-                            title="Pencatatan pembayaran tersedia pada tahap berikutnya (T-049)."
-                        >
+                    {canRecordPayment ? (
+                        <Button onClick={() => setPaymentOpen(true)} disabled={paymentProcessing}>
                             Catat pembayaran
+                        </Button>
+                    ) : null}
+
+                    {canMarkWaiting ? (
+                        <Button variant="secondary" onClick={submitMarkWaiting} loading={markingWaiting}>
+                            Tandai menunggu cair
                         </Button>
                     ) : null}
 
@@ -362,8 +534,17 @@ export default function DocumentShow() {
                     {isInvoice && !document.is_draft ? (
                         <Button
                             variant="danger"
-                            disabled
-                            title="Pembatalan invoice tersedia pada tahap berikutnya (T-049)."
+                            disabled={!canCancelInvoice}
+                            title={
+                                canCancelInvoice
+                                    ? undefined
+                                    : 'Invoice hanya dapat dibatalkan bila berstatus Terkirim atau Menunggu Cair dan belum ada pembayaran bersih.'
+                            }
+                            onClick={() => {
+                                if (canCancelInvoice) {
+                                    setCancelOpen(true);
+                                }
+                            }}
                         >
                             Batalkan invoice
                         </Button>
@@ -436,9 +617,15 @@ export default function DocumentShow() {
                                     <div className="flex items-center justify-between gap-4 border-t border-outline pt-2">
                                         <dt className="font-medium text-text">Sisa tagihan</dt>
                                         <dd className="text-lg font-semibold text-text">
-                                            {formatRupiah(payment_summary.remaining)}
+                                            {formatRupiah(sisaDisplay)}
                                         </dd>
                                     </div>
+                                    {hasCredit ? (
+                                        <div className="flex items-center justify-between gap-4">
+                                            <dt className="text-text-muted">Kredit klien</dt>
+                                            <dd className="font-medium text-text">{formatRupiah(kreditDisplay)}</dd>
+                                        </div>
+                                    ) : null}
                                 </>
                             ) : null}
                         </dl>
@@ -453,51 +640,12 @@ export default function DocumentShow() {
                                 </p>
                             </div>
 
-                            {payments.length === 0 ? (
-                                <p className="text-sm text-text-muted">Belum ada pembayaran tercatat.</p>
-                            ) : (
-                                <ul className="space-y-4">
-                                    {payments.map((payment) => {
-                                        const negative = payment.is_reversal || payment.reversed;
-                                        const dotClass = negative ? 'bg-danger-solid' : 'bg-success-fg';
-                                        const amountPrefix = payment.is_reversal ? '- ' : '';
-
-                                        return (
-                                            <li key={payment.id} className="flex gap-3">
-                                                <span
-                                                    aria-hidden="true"
-                                                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dotClass}`}
-                                                />
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                                        <p className="text-sm font-medium text-text">
-                                                            {amountPrefix}
-                                                            {formatRupiah(payment.amount)} · {methodLabel(payment.method)}
-                                                            {payment.reversed ? ' (dibatalkan)' : ''}
-                                                        </p>
-                                                        <span className="text-xs text-text-muted">{payment.label}</span>
-                                                    </div>
-                                                    <p className="mt-0.5 text-xs text-text-muted">
-                                                        {formatTanggal(payment.paid_on)}
-                                                        {payment.created_at ? ` · ${formatJamWib(payment.created_at)}` : ''}
-                                                    </p>
-                                                    {payment.notes ? (
-                                                        <p className="mt-0.5 text-xs text-text-muted">{payment.notes}</p>
-                                                    ) : null}
-                                                    {payment.reversal ? (
-                                                        <p className="mt-0.5 text-xs text-danger-fg">
-                                                            Pembalik: {payment.reversal.notes ?? 'koreksi'}
-                                                            {payment.reversal.created_at
-                                                                ? `, ${formatTanggalTabel(payment.reversal.created_at)} · ${formatJamWib(payment.reversal.created_at)}`
-                                                                : ''}
-                                                        </p>
-                                                    ) : null}
-                                                </div>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
-                            )}
+                            <PaymentTimeline
+                                payments={payments}
+                                canReverse={canReversePayments}
+                                reversingId={reverseTarget?.id ?? null}
+                                onReverse={(payment) => setReverseTarget(payment)}
+                            />
 
                             <p className="mt-4 border-t border-outline pt-3 text-xs text-text-muted">
                                 Koreksi tidak menghapus entri. Pembayaran yang salah dicatat ulang lewat entri pembalik.
@@ -710,9 +858,103 @@ export default function DocumentShow() {
                 </ConfirmDialog>
             ) : null}
 
+            {canRecordPayment ? (
+                <PaymentForm
+                    open={paymentOpen}
+                    sisa={sisaDisplay}
+                    today={today}
+                    processing={paymentProcessing}
+                    serverErrors={paymentServerErrors}
+                    onCancel={() => {
+                        if (!paymentProcessing) {
+                            setPaymentOpen(false);
+                            setPaymentServerErrors({});
+                        }
+                    }}
+                    onSubmit={(payload) => submitPayment(payload)}
+                />
+            ) : null}
+
+            <OverpaymentDialog
+                open={overpaymentMessage !== null}
+                message={overpaymentMessage ?? ''}
+                processing={paymentProcessing}
+                onConfirm={() => {
+                    if (lastPaymentPayload) {
+                        submitPayment(lastPaymentPayload, { asOverpayment: true });
+                    }
+                }}
+                onCancel={() => {
+                    if (!paymentProcessing) {
+                        setOverpaymentMessage(null);
+                    }
+                }}
+            />
+
+            <ConfirmDialog
+                open={similarMessage !== null}
+                title="Pembayaran mirip terdeteksi"
+                description={similarMessage ?? ''}
+                confirmLabel="Tetap simpan"
+                cancelLabel="Batal"
+                processing={paymentProcessing}
+                onConfirm={() => {
+                    if (lastPaymentPayload) {
+                        submitPayment(lastPaymentPayload, { confirmSimilar: true });
+                    }
+                }}
+                onCancel={() => {
+                    if (!paymentProcessing) {
+                        setSimilarMessage(null);
+                    }
+                }}
+            />
+
+            <ConfirmDialog
+                open={reverseTarget !== null}
+                title="Balikkan pembayaran ini?"
+                description={
+                    reverseTarget
+                        ? `Pembayaran ${formatRupiah(reverseTarget.amount)} akan dikoreksi lewat entri pembalik. Entri asli tidak dihapus dan status invoice dihitung ulang.`
+                        : ''
+                }
+                confirmLabel="Ya, balikkan pembayaran"
+                variant="danger"
+                processing={reversing}
+                requireReason
+                reasonLabel="Alasan pembalikan"
+                reasonRequiredMessage="Alasan wajib diisi minimal 10 karakter."
+                onConfirm={submitReverse}
+                onCancel={() => {
+                    if (!reversing) {
+                        setReverseTarget(null);
+                    }
+                }}
+            />
+
+            {isInvoice && !document.is_draft ? (
+                <ConfirmDialog
+                    open={cancelOpen}
+                    title="Batalkan invoice ini?"
+                    description={`Invoice ${document.display_number} akan ditandai Dibatalkan. Nomor dan dokumen tetap tersimpan.`}
+                    confirmLabel="Ya, batalkan invoice"
+                    variant="danger"
+                    processing={cancelling}
+                    requireReason
+                    reasonLabel="Alasan pembatalan"
+                    reasonRequiredMessage="Alasan wajib diisi."
+                    onConfirm={submitCancel}
+                    onCancel={() => {
+                        if (!cancelling) {
+                            setCancelOpen(false);
+                        }
+                    }}
+                />
+            ) : null}
+
             <Toast
-                message={toast?.message ?? flashStatus ?? errors?.document ?? errors?.reason ?? null}
-                tone={toast?.tone ?? (errors?.document || errors?.reason ? 'danger' : 'success')}
+                message={toast?.message ?? flashWarning ?? flashStatus ?? errors?.document ?? errors?.reason ?? null}
+                tone={toast?.tone ?? (errors?.document || errors?.reason ? 'danger' : flashWarning ? 'info' : 'success')}
                 onClose={() => {
                     setToast(null);
                 }}

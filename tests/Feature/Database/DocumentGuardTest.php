@@ -7,7 +7,7 @@ use App\Exceptions\Documents\InvalidTransitionException;
 use App\Exceptions\Documents\PaymentRejectedException;
 use App\Models\Client;
 use App\Services\Documents\DocumentStateMachine;
-use App\Services\Documents\PaymentLedger;
+use App\Services\Payments\PaymentLedger;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;

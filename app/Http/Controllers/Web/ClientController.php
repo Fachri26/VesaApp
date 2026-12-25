@@ -11,7 +11,7 @@ use App\Models\Document;
 use App\Models\Schedule;
 use App\Services\Clients\ClientMergeService;
 use App\Services\Clients\ClientService;
-use App\Services\Documents\PaymentLedger;
+use App\Services\Payments\PaymentLedger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;

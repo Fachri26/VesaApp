@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\ItemType;
 use App\Exceptions\Documents\DocumentLockedException;
+use App\Exceptions\Documents\InvalidTransitionException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Http\Requests\UpdateDocumentRequest;
@@ -19,9 +20,10 @@ use App\Services\Audit\VersionMismatchException;
 use App\Services\Business\BusinessProfileService;
 use App\Services\Documents\DocumentDates;
 use App\Services\Documents\DocumentDraftService;
+use App\Services\Documents\DocumentStateMachine;
 use App\Services\Documents\ItemSuggestionProvider;
-use App\Services\Documents\PaymentLedger;
 use App\Services\Documents\SnapshotBuilder;
+use App\Services\Payments\PaymentLedger;
 use App\Services\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -55,6 +57,7 @@ class DocumentController extends Controller
         private readonly DocumentDates $dates,
         private readonly SnapshotBuilder $snapshots,
         private readonly PaymentLedger $ledger,
+        private readonly DocumentStateMachine $state,
     ) {}
 
     public function index(Request $request): Response
@@ -205,6 +208,62 @@ class DocumentController extends Controller
             ->with('status', 'Draft dokumen dihapus.');
     }
 
+    public function markWaiting(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('update', $document);
+
+        try {
+            $this->state->transition(
+                (int) $document->id,
+                DocumentStatus::MenungguCair->value,
+                (string) $request->user()?->email,
+                'Ditandai menunggu cair',
+            );
+        } catch (DocumentLockedException|InvalidTransitionException|\InvalidArgumentException $exception) {
+            return back()->withErrors(['document' => $exception->getMessage()]);
+        }
+
+        $message = 'Invoice ditandai menunggu cair.';
+        Inertia::flash('status', $message);
+
+        return redirect()
+            ->route('documents.show', $document)
+            ->with('status', $message);
+    }
+
+    public function cancel(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('update', $document);
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $reason = trim((string) $validated['reason']);
+
+        if ($reason === '') {
+            return back()->withErrors(['reason' => 'Alasan pembatalan wajib diisi.']);
+        }
+
+        try {
+            $this->state->transition(
+                (int) $document->id,
+                DocumentStatus::Dibatalkan->value,
+                (string) $request->user()?->email,
+                $reason,
+            );
+        } catch (DocumentLockedException|InvalidTransitionException|\InvalidArgumentException $exception) {
+            return back()->withErrors(['document' => $exception->getMessage()]);
+        }
+
+        $message = 'Invoice dibatalkan.';
+        Inertia::flash('status', $message);
+
+        return redirect()
+            ->route('documents.show', $document)
+            ->with('status', $message);
+    }
+
     public function convertQuote(Request $request, Document $document): RedirectResponse
     {
         Gate::authorize('convertQuote', $document);
@@ -278,6 +337,21 @@ class DocumentController extends Controller
         $schedule = $document->schedule;
 
         $canReplace = false;
+        $canRecordPayment = $type === DocumentType::Invoice->value
+            && in_array($status, [
+                DocumentStatus::Draft->value,
+                DocumentStatus::Terkirim->value,
+                DocumentStatus::MenungguCair->value,
+                DocumentStatus::DibayarSebagian->value,
+            ], true);
+        $canMarkWaiting = $type === DocumentType::Invoice->value
+            && $status === DocumentStatus::Terkirim->value
+            && ! $unlocked;
+        $canCancel = $type === DocumentType::Invoice->value
+            && ! $isDraft
+            && ! $unlocked
+            && in_array($status, [DocumentStatus::Terkirim->value, DocumentStatus::MenungguCair->value], true)
+            && $net === 0;
 
         if (! $isDraft && ! $unlocked) {
             $canReplace = match ($type) {
@@ -304,6 +378,9 @@ class DocumentController extends Controller
                 'can_edit' => $isDraft || $unlocked,
                 'can_unlock' => ! $isDraft && ! $unlocked,
                 'can_replace' => $canReplace,
+                'can_record_payment' => $canRecordPayment,
+                'can_mark_waiting' => $canMarkWaiting,
+                'can_cancel' => $canCancel,
                 'can_delete' => $isDraft,
                 'can_convert' => $type === DocumentType::Quote->value
                     && ! in_array($status, [DocumentStatus::Ditolak->value, DocumentStatus::Kedaluwarsa->value], true),
@@ -356,10 +433,13 @@ class DocumentController extends Controller
                 'net' => $net,
                 'remaining' => $remaining,
                 'overpaid' => $overpaid,
+                'sisa' => (string) $remaining,
+                'kredit' => (string) $overpaid,
             ],
             'versions' => $history['versions'],
             'next_number' => $isDraft ? $this->nextNumberPreview($document) : null,
             'download_url' => '/dokumen/'.$document->id.'/pdf',
+            'today' => CarbonImmutable::now(DocumentDates::TIMEZONE)->toDateString(),
         ];
     }
 

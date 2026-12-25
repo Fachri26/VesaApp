@@ -4,13 +4,17 @@ namespace App\Providers;
 
 use App\Models\BusinessProfile;
 use App\Models\Document;
+use App\Models\Payment;
 use App\Models\Setting;
 use App\Policies\BusinessProfilePolicy;
 use App\Policies\DocumentPolicy;
+use App\Policies\PaymentPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Conflicts\Handlers\K11Handler;
 use App\Services\Conflicts\Handlers\K5Handler;
+use App\Services\Conflicts\Handlers\K8Handler;
+use App\Services\Conflicts\Handlers\K9Handler;
 use App\Services\Documents\Pdf\DocumentPdfRenderer;
 use App\Services\Documents\Pdf\DompdfRenderer;
 use App\Services\Messaging\ChannelInterface;
@@ -67,9 +71,12 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Setting::class, SettingsPolicy::class);
         Gate::policy(BusinessProfile::class, BusinessProfilePolicy::class);
         Gate::policy(Document::class, DocumentPolicy::class);
+        Gate::policy(Payment::class, PaymentPolicy::class);
 
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K5Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K11Handler::class));
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K8Handler::class));
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K9Handler::class));
 
         RateLimiter::for('telegram-webhook', function (Request $request) {
             return Limit::perMinute((int) config('telegram.webhook.rate_limit_per_minute', 120))

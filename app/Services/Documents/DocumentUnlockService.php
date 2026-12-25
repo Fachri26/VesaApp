@@ -9,6 +9,7 @@ use App\Models\Document;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Audit\EntryVersionService;
+use App\Services\Payments\PaymentLedger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
