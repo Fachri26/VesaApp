@@ -13,15 +13,20 @@ use App\Models\Client;
 use App\Models\Contact;
 use App\Models\Document;
 use App\Models\DocumentItem;
+use App\Models\DocumentSnapshot;
 use App\Models\Schedule;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Business\BusinessProfileService;
 use App\Services\Documents\DocumentDates;
 use App\Services\Documents\DocumentDraftService;
 use App\Services\Documents\ItemSuggestionProvider;
+use App\Services\Documents\PaymentLedger;
+use App\Services\Documents\SnapshotBuilder;
 use App\Services\Settings\SettingsRepository;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -48,6 +53,8 @@ class DocumentController extends Controller
         private readonly SettingsRepository $settings,
         private readonly BusinessProfileService $profiles,
         private readonly DocumentDates $dates,
+        private readonly SnapshotBuilder $snapshots,
+        private readonly PaymentLedger $ledger,
     ) {}
 
     public function index(Request $request): Response
@@ -139,6 +146,15 @@ class DocumentController extends Controller
             ->with('status', "Draft {$label} berhasil disimpan.");
     }
 
+    public function show(Document $document): Response
+    {
+        Gate::authorize('view', $document);
+
+        $document = $this->drafts->loadDocument((int) $document->id);
+
+        return Inertia::render('Documents/Show', $this->showProps($document));
+    }
+
     public function edit(Document $document): Response
     {
         Gate::authorize('update', $document);
@@ -217,6 +233,297 @@ class DocumentController extends Controller
             'itemTypes' => $this->itemTypeOptions(),
             'unitSuggestions' => self::UNIT_SUGGESTIONS,
             'itemSuggestions' => $this->suggestions->descriptions(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function showProps(Document $document): array
+    {
+        $status = $document->status?->value ?? (string) $document->status;
+        $type = $document->type?->value ?? (string) $document->type;
+        $isDraft = $status === DocumentStatus::Draft->value;
+        $unlocked = $document->unlocked_at !== null;
+        $locked = ! $isDraft && ! $unlocked;
+
+        $summary = $this->drafts->summaryFor($document);
+        $rawItems = $this->snapshots->rawItems((int) $document->id);
+        $items = [];
+
+        foreach ($rawItems as $index => $item) {
+            $items[] = [
+                'type' => $item['type'],
+                'description' => $item['description'],
+                'qty' => $item['qty'],
+                'unit' => $item['unit'],
+                'unit_price' => $item['unit_price'],
+                'amount' => $summary['lines'][$index]['amount'] ?? 0,
+                'position' => $item['position'],
+            ];
+        }
+
+        $payments = $this->paymentRows((int) $document->id, $type, (int) $document->total);
+        $net = $type === DocumentType::Invoice->value ? $this->ledger->net((int) $document->id) : 0;
+        $remaining = max(0, (int) $document->total - $net);
+        $overpaid = max(0, $net - (int) $document->total);
+        $history = $this->versionHistory((int) $document->id);
+        $client = $document->client;
+        $contact = $document->contact;
+        $schedule = $document->schedule;
+
+        return [
+            'document' => [
+                'id' => (int) $document->id,
+                'type' => $type,
+                'number' => $document->number,
+                'display_number' => $document->number ?? 'Draft',
+                'status' => $status,
+                'version' => (int) $document->version,
+                'locked' => $locked,
+                'is_draft' => $isDraft,
+                'is_unlocked' => $unlocked,
+                'can_finalize' => $isDraft || $unlocked,
+                'can_edit' => $isDraft,
+                'can_delete' => $isDraft,
+                'can_convert' => $type === DocumentType::Quote->value
+                    && ! in_array($status, [DocumentStatus::Ditolak->value, DocumentStatus::Kedaluwarsa->value], true),
+                'subject' => $document->subject,
+                'job_location' => $document->job_location,
+                'issued_on' => $document->issued_on?->toDateString(),
+                'due_on' => $document->due_on?->toDateString(),
+                'work_completed_on' => $document->work_completed_on?->toDateString(),
+                'valid_until' => $document->valid_until?->toDateString(),
+                'estimated_days' => $document->estimated_days,
+                'payment_terms' => $document->payment_terms,
+                'warranty' => $document->warranty,
+                'notes' => $document->notes,
+                'discount' => (int) $document->discount,
+                'total' => (int) $document->total,
+                'finalized_at' => $history['finalized_at'],
+                'finalized_by' => $history['finalized_by'],
+                'unlocked_at' => $document->unlocked_at !== null
+                    ? CarbonImmutable::instance($document->unlocked_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                    : null,
+                'unlocked_by' => $document->unlocked_by,
+                'client' => $client !== null ? [
+                    'id' => (int) $client->id,
+                    'name' => $client->name,
+                    'address' => $client->address,
+                ] : null,
+                'contact' => $contact !== null ? [
+                    'id' => (int) $contact->id,
+                    'name' => $contact->name,
+                    'phone' => $contact->phone,
+                ] : null,
+                'schedule' => $schedule !== null ? [
+                    'id' => (int) $schedule->id,
+                    'code' => $schedule->code,
+                    'status' => $schedule->status?->value ?? (string) $schedule->status,
+                    'location' => $schedule->location,
+                    'starts_at' => $schedule->starts_at?->toIso8601String(),
+                    'completed_on' => $schedule->completed_on?->toDateString(),
+                ] : null,
+            ],
+            'items' => $items,
+            'totals' => [
+                'subtotal' => $summary['subtotal'],
+                'discount' => $summary['discount'],
+                'tax' => $summary['tax'],
+                'total' => $summary['total'],
+            ],
+            'payments' => $payments,
+            'payment_summary' => [
+                'net' => $net,
+                'remaining' => $remaining,
+                'overpaid' => $overpaid,
+            ],
+            'versions' => $history['versions'],
+            'next_number' => $isDraft ? $this->nextNumberPreview($document) : null,
+            'download_url' => '/dokumen/'.$document->id.'/pdf',
+        ];
+    }
+
+    private function nextNumberPreview(Document $document): ?string
+    {
+        if ($document->issued_on === null) {
+            return null;
+        }
+
+        $type = $document->type?->value ?? (string) $document->type;
+        $year = (int) $document->issued_on->format('Y');
+        $month = (int) $document->issued_on->format('n');
+        $romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+        $last = DB::table('document_counters')
+            ->where('type', $type)
+            ->where('year', $year)
+            ->value('last_number');
+        $next = ((int) ($last ?? 0)) + 1;
+        $prefix = match ($type) {
+            DocumentType::Quote->value => 'SP-',
+            DocumentType::Receipt->value => 'KW-',
+            default => '',
+        };
+
+        return $prefix.str_pad((string) $next, 3, '0', STR_PAD_LEFT).'/VC/'.$romans[$month - 1].'/'.$year;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function paymentRows(int $documentId, string $type, int $total): array
+    {
+        if ($type !== DocumentType::Invoice->value) {
+            return [];
+        }
+
+        $rows = DB::table('payments')
+            ->where('invoice_id', $documentId)
+            ->orderBy('paid_on')
+            ->orderBy('id')
+            ->get();
+
+        $reversals = [];
+
+        foreach ($rows as $row) {
+            if ($row->reversal_of_id !== null) {
+                $reversals[(int) $row->reversal_of_id] = $row;
+            }
+        }
+
+        $result = [];
+        $cumulative = 0;
+
+        foreach ($rows as $row) {
+            $isReversal = $row->reversal_of_id !== null;
+            $reversed = ! $isReversal && isset($reversals[(int) $row->id]);
+            $amount = (int) $row->amount;
+
+            if ($isReversal) {
+                $label = 'Pembalik';
+            } elseif ($reversed) {
+                $label = 'Dibatalkan';
+            } elseif ($row->is_overpayment) {
+                $label = 'Kelebihan bayar';
+            } else {
+                $label = $cumulative === 0 && $amount < $total ? 'DP' : 'Pelunasan';
+                $cumulative += $amount;
+            }
+
+            $reversalRow = $reversed ? $reversals[(int) $row->id] : null;
+
+            $result[] = [
+                'id' => (int) $row->id,
+                'paid_on' => (string) $row->paid_on,
+                'amount' => $amount,
+                'method' => (string) $row->method,
+                'notes' => $row->notes !== null ? (string) $row->notes : null,
+                'is_overpayment' => (bool) $row->is_overpayment,
+                'is_reversal' => $isReversal,
+                'reversed' => $reversed,
+                'reversal_of_id' => $row->reversal_of_id !== null ? (int) $row->reversal_of_id : null,
+                'label' => $label,
+                'created_at' => $row->created_at !== null
+                    ? CarbonImmutable::parse((string) $row->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                    : null,
+                'reversal' => $reversalRow !== null ? [
+                    'id' => (int) $reversalRow->id,
+                    'paid_on' => (string) $reversalRow->paid_on,
+                    'notes' => $reversalRow->notes !== null ? (string) $reversalRow->notes : null,
+                    'created_at' => $reversalRow->created_at !== null
+                        ? CarbonImmutable::parse((string) $reversalRow->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                        : null,
+                ] : null,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array{versions: list<array{version: int, label: string, actor: string|null, created_at: string|null}>, finalized_at: string|null, finalized_by: string|null}
+     */
+    private function versionHistory(int $documentId): array
+    {
+        $snapshots = DocumentSnapshot::query()
+            ->where('document_id', $documentId)
+            ->orderByDesc('version')
+            ->get(['id', 'version', 'created_at']);
+
+        $entryVersions = DB::table('entry_versions')
+            ->where('entry_type', 'document')
+            ->where('entry_id', $documentId)
+            ->orderByDesc('version')
+            ->get(['version', 'source', 'created_at']);
+
+        $auditRows = DB::table('audit_logs')
+            ->where('entry_type', 'document')
+            ->where('entry_id', $documentId)
+            ->whereIn('action', ['finalized', 'refinalized'])
+            ->orderBy('id')
+            ->get(['action', 'actor', 'changes']);
+
+        $finalAudits = [];
+
+        foreach ($auditRows as $row) {
+            $changes = is_string($row->changes)
+                ? json_decode($row->changes, true)
+                : (array) $row->changes;
+
+            if (is_array($changes) && isset($changes['version'])) {
+                $finalAudits[(int) $changes['version']] = [
+                    'action' => (string) $row->action,
+                    'actor' => $row->actor !== null ? (string) $row->actor : null,
+                ];
+            }
+        }
+
+        $versions = [];
+        $snapshotVersions = [];
+
+        foreach ($snapshots as $snapshot) {
+            $version = (int) $snapshot->version;
+            $snapshotVersions[$version] = true;
+            $audit = $finalAudits[$version] ?? null;
+
+            $versions[] = [
+                'version' => $version,
+                'label' => ($audit['action'] ?? null) === 'refinalized' ? 'Difinalkan ulang' : 'Difinalkan',
+                'actor' => $audit['actor'] ?? null,
+                'created_at' => $snapshot->created_at !== null
+                    ? CarbonImmutable::instance($snapshot->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                    : null,
+            ];
+        }
+
+        foreach ($entryVersions as $entryVersion) {
+            $version = (int) $entryVersion->version;
+
+            if (isset($snapshotVersions[$version])) {
+                continue;
+            }
+
+            $versions[] = [
+                'version' => $version,
+                'label' => $version === 1 ? 'Draft dibuat' : 'Draft diperbarui',
+                'actor' => null,
+                'created_at' => $entryVersion->created_at !== null
+                    ? CarbonImmutable::parse((string) $entryVersion->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                    : null,
+            ];
+        }
+
+        usort($versions, static fn (array $a, array $b): int => $b['version'] <=> $a['version']);
+
+        $latestSnapshot = $snapshots->first();
+        $latestVersion = $latestSnapshot !== null ? (int) $latestSnapshot->version : null;
+
+        return [
+            'versions' => $versions,
+            'finalized_at' => $latestSnapshot?->created_at !== null
+                ? CarbonImmutable::instance($latestSnapshot->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                : null,
+            'finalized_by' => $latestVersion !== null ? ($finalAudits[$latestVersion]['actor'] ?? null) : null,
         ];
     }
 

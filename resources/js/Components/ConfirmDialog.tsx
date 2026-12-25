@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import Button from './Button';
 import FormField from './FormField';
 import Textarea from './Textarea';
@@ -14,6 +15,7 @@ interface ConfirmDialogProps {
     requireReason?: boolean;
     reasonLabel?: string;
     reasonRequiredMessage?: string;
+    children?: ReactNode;
     onConfirm: (reason: string) => void;
     onCancel: () => void;
 }
@@ -29,6 +31,7 @@ export default function ConfirmDialog({
     requireReason = false,
     reasonLabel = 'Alasan',
     reasonRequiredMessage = 'Alasan wajib diisi sebelum melanjutkan.',
+    children,
     onConfirm,
     onCancel,
 }: ConfirmDialogProps) {
@@ -94,6 +97,8 @@ export default function ConfirmDialog({
                 <p id={descriptionId} className="mt-2 text-sm text-text-muted">
                     {description}
                 </p>
+
+                {children}
 
                 {requireReason ? (
                     <div className="mt-4">
