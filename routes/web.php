@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
 use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
+use App\Http\Controllers\Web\SettingsController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -52,6 +53,13 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/pengeluaran/{expense}/ubah', [ExpenseController::class, 'edit'])->name('expenses.edit');
     Route::put('/pengeluaran/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
     Route::delete('/pengeluaran/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+    Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
+    Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');
+    Route::put('/pengaturan/ambang', [SettingsController::class, 'updateThresholds'])->name('settings.thresholds.update');
+    Route::put('/pengaturan/pengingat', [SettingsController::class, 'updateReminder'])->name('settings.reminder.update');
+    Route::put('/pengaturan/bentrok', [SettingsController::class, 'updateConflictOptions'])->name('settings.conflicts.update');
+    Route::put('/pengaturan/parser', [SettingsController::class, 'updateParser'])->name('settings.parser.update');
 
     Route::get('/kontak/baru', [ContactController::class, 'create'])->name('contacts.create');
     Route::post('/kontak', [ContactController::class, 'store'])->name('contacts.store');

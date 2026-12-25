@@ -46,6 +46,10 @@ return [
         'mode' => strtolower(trim((string) (env('TELEGRAM_MODE') ?: 'webhook'))),
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
         'webhook_secret_previous' => env('TELEGRAM_WEBHOOK_SECRET_PREVIOUS'),
+        'developer_ids' => array_values(array_filter(array_map(
+            static fn (string $id): string => trim($id),
+            explode(',', (string) env('TELEGRAM_DEVELOPER_IDS', '')),
+        ), static fn (string $id): bool => $id !== '')),
     ],
 
 ];

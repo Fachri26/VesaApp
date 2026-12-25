@@ -20,7 +20,7 @@ export const MENU_ITEMS: MenuItem[] = [
     { label: 'Piutang', href: null },
     { label: 'Rekap kas', href: null },
     { label: 'Unit', href: null },
-    { label: 'Pengaturan', href: null },
+    { label: 'Pengaturan', href: '/pengaturan' },
 ];
 
 interface AppLayoutProps {
