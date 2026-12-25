@@ -3,6 +3,7 @@
 namespace App\Services\Audit;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
 
 class EntryWriter
@@ -30,7 +31,10 @@ class EntryWriter
         return DB::transaction(function () use ($entry, $expectedVersion, $changes, $actor, $source, $parseResultId): Model {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
             $modelClass = $entry::class;
-            $locked = $modelClass::query()
+            $query = in_array(SoftDeletes::class, class_uses_recursive($modelClass), true)
+                ? $modelClass::withTrashed()
+                : $modelClass::query();
+            $locked = $query
                 ->whereKey($entry->getKey())
                 ->lockForUpdate()
                 ->first();
