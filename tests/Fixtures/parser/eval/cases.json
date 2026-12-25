@@ -1,0 +1,439 @@
+[
+    {
+        "id": "jadwal_rabu_ashar",
+        "input": "[22/12, 09:00] Teknisi: Rabu, abis ashar saya ke rumah Bu Contoh, servis laptop",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "15:51",
+            "klien": "Bu Contoh",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_rabu_zuhur",
+        "input": "[22/12, 09:00] Teknisi: Rabu, abis zuhur saya ke rumah Bu Contoh, servis laptop",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "12:24",
+            "klien": "Bu Contoh",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_jam_3",
+        "input": "[22/12, 09:00] Teknisi: besok jam 3 servis CCTV di Pak Andi",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "15:00",
+            "klien": "Pak Andi",
+            "masalah": "servis CCTV"
+        }
+    },
+    {
+        "id": "jadwal_setengah_2",
+        "input": "[22/12, 09:00] Teknisi: besok setengah 2 pasang CCTV Pak Andi",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "13:30",
+            "klien": "Pak Andi",
+            "masalah": "pasang CCTV"
+        }
+    },
+    {
+        "id": "jadwal_siang_tentatif",
+        "input": "[22/12, 09:00] Teknisi: besok siang servis listrik Bu Contoh",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "11:00",
+            "klien": "Bu Contoh",
+            "masalah": "servis listrik"
+        }
+    },
+    {
+        "id": "jadwal_pagi_tentatif",
+        "input": "[22/12, 09:00] Teknisi: besok pagi cek jaringan CV Maju",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "07:00",
+            "klien": "CV Maju",
+            "masalah": "cek jaringan"
+        }
+    },
+    {
+        "id": "jadwal_jam_7_ambigu",
+        "input": "[22/12, 09:00] Teknisi: besok jam 7 servis laptop Bu Contoh",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": null,
+            "klien": "Bu Contoh",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_malam",
+        "input": "[22/12, 09:00] Teknisi: besok jam 8 malam servis laptop Pak Budi",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "20:00",
+            "klien": "Pak Budi",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_batas_jam",
+        "input": "[22/12, 09:00] Teknisi: besok sebelum jam 10 servis laptop Bu Sari",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": null,
+            "klien": "Bu Sari",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_batal",
+        "input": "[22/12, 09:00] Teknisi: jadwal servis laptop belum jadi",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": null,
+            "jam": null,
+            "nominal": null,
+            "klien": null,
+            "masalah": null,
+            "kategori": null
+        }
+    },
+    {
+        "id": "obrolan_santai",
+        "input": "[22/12, 09:00] Teknisi: halo, makasih ya infonya",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": null,
+            "jam": null,
+            "nominal": null,
+            "klien": null,
+            "masalah": null,
+            "kategori": null
+        }
+    },
+    {
+        "id": "ubah_tanpa_waktu",
+        "input": "[22/12, 09:00] Teknisi: ubah jadwal Bu Contoh",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": null,
+            "jam": null,
+            "nominal": null,
+            "klien": null,
+            "masalah": null,
+            "kategori": null
+        }
+    },
+    {
+        "id": "tanpa_header",
+        "input": "servis laptop Bu Contoh besok jam 3",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-24",
+            "jam": "15:00",
+            "klien": "Bu Contoh",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "klien_tidak_dikenal",
+        "input": "[22/12, 09:00] Teknisi: besok jam 3 servis laptop Ibu Misterius",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "15:00",
+            "klien": null,
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_pak_andi",
+        "input": "[22/12, 09:00] Teknisi: besok jam 10 pasang CCTV di Pak Andi",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "10:00",
+            "klien": "Pak Andi",
+            "masalah": "pasang CCTV"
+        }
+    },
+    {
+        "id": "jadwal_cv_maju",
+        "input": "[22/12, 09:00] Teknisi: besok jam 1 siang cek jaringan CV Maju",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "13:00",
+            "klien": "CV Maju",
+            "masalah": "cek jaringan"
+        }
+    },
+    {
+        "id": "jadwal_bu_sari",
+        "input": "[22/12, 09:00] Teknisi: besok jam 4 sore servis laptop Bu Sari",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "16:00",
+            "klien": "Bu Sari",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "jadwal_pak_budi",
+        "input": "[22/12, 09:00] Teknisi: besok jam 9 pagi cek listrik Pak Budi",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "09:00",
+            "klien": "Pak Budi",
+            "masalah": "cek listrik"
+        }
+    },
+    {
+        "id": "jadwal_jam_11",
+        "input": "[22/12, 09:00] Teknisi: besok jam 11 servis laptop Bu Contoh",
+        "received_at": "2026-12-22T09:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "jam": "11:00",
+            "klien": "Bu Contoh",
+            "masalah": "servis laptop"
+        }
+    },
+    {
+        "id": "beli_ram_250rb",
+        "input": "[23/12, 10:00] Teknisi: beli ram 250rb buat Bu Contoh",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 250000,
+            "klien": "Bu Contoh",
+            "masalah": "ram",
+            "kategori": "sparepart"
+        }
+    },
+    {
+        "id": "beli_keyboard_1_5jt",
+        "input": "[23/12, 10:00] Teknisi: beli keyboard 1,5jt buat Pak Andi",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 1500000,
+            "klien": "Pak Andi",
+            "masalah": "keyboard",
+            "kategori": "sparepart"
+        }
+    },
+    {
+        "id": "transport_50rb",
+        "input": "[23/12, 10:00] Teknisi: transport ke rumah Bu Contoh 50rb",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 50000,
+            "klien": "Bu Contoh",
+            "masalah": null,
+            "kategori": "transport"
+        }
+    },
+    {
+        "id": "kabel_100rb",
+        "input": "[23/12, 10:00] Teknisi: beli kabel 100rb di Toko Sinar",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 100000,
+            "klien": null,
+            "masalah": "kabel",
+            "kategori": "sparepart"
+        }
+    },
+    {
+        "id": "obeng_300rb",
+        "input": "[23/12, 10:00] Teknisi: beli obeng 300rb kategori alat",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 300000,
+            "klien": null,
+            "masalah": "obeng",
+            "kategori": "alat"
+        }
+    },
+    {
+        "id": "kopi_45rb",
+        "input": "[23/12, 10:00] Teknisi: beli kopi 45rb untuk konsumsi",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 45000,
+            "klien": null,
+            "masalah": "kopi",
+            "kategori": "konsumsi"
+        }
+    },
+    {
+        "id": "pulsa_75rb",
+        "input": "[23/12, 10:00] Teknisi: pulsa 75rb",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 75000,
+            "klien": null,
+            "masalah": "pulsa",
+            "kategori": "komunikasi"
+        }
+    },
+    {
+        "id": "pipa_1_2jt",
+        "input": "[23/12, 10:00] Teknisi: beli pipa 1,2jt material instalasi",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 1200000,
+            "klien": null,
+            "masalah": "pipa",
+            "kategori": "material"
+        }
+    },
+    {
+        "id": "biaya_lain_99_999",
+        "input": "[23/12, 10:00] Teknisi: biaya lain 99.999",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": 99999,
+            "klien": null,
+            "masalah": null,
+            "kategori": "lain-lain"
+        }
+    },
+    {
+        "id": "nominal_ambigu",
+        "input": "[23/12, 10:00] Teknisi: beli ram 1.5 buat Bu Contoh",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-23",
+            "nominal": null,
+            "klien": "Bu Contoh",
+            "masalah": "ram",
+            "kategori": "sparepart"
+        }
+    },
+    {
+        "id": "pengeluaran_besok",
+        "input": "[23/12, 10:00] Teknisi: beli ram 250rb buat Bu Contoh besok",
+        "received_at": "2026-12-23T10:00:00+07:00",
+        "technician_names": [
+            "Teknisi"
+        ],
+        "expected": {
+            "tanggal": "2026-12-24",
+            "nominal": 250000,
+            "klien": "Bu Contoh",
+            "masalah": "ram",
+            "kategori": "sparepart"
+        }
+    }
+]

@@ -1,0 +1,7 @@
+{
+    "description":  "Kunci berkas set uji parser Fase 1; perbarui hanya dengan tinjauan PR.",
+    "files":  {
+                  "tests/Fixtures/parser/eval/cases.json":  "e2ef15a23f59547af8752193b85286d020ebc368cf17e93f0f6fd08ea031133b",
+                  "tests/Fixtures/parser/ai_responses/eval.json":  "75c8065f15b41fb538ea12b7d8431ea07936191bdba3e8bfaeb0e216b6b8161d"
+              }
+}
