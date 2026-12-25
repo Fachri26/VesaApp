@@ -26,3 +26,17 @@ export interface TelegramUserRow {
     revoked_at: string | null;
     status: 'aktif' | 'dicabut';
 }
+
+export interface BusinessProfileData {
+    name: string;
+    address: string;
+    phone: string | null;
+    email: string | null;
+    bank_account: string | null;
+    default_payment_terms: string | null;
+    default_warranty: string | null;
+    default_notes: string | null;
+    logo_url: string | null;
+    stamp_url: string | null;
+    signature_url: string | null;
+}

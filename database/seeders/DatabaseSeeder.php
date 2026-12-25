@@ -10,5 +10,6 @@ class DatabaseSeeder extends Seeder
     {
         $this->call(SettingsSeeder::class);
         $this->call(ExpenseCategorySeeder::class);
+        $this->call(BusinessProfileSeeder::class);
     }
 }

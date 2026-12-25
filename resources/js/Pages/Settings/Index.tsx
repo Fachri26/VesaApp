@@ -7,8 +7,9 @@ import ParserSection from './sections/ParserSection';
 import ThresholdSection from './sections/ThresholdSection';
 import ReminderSection from './sections/ReminderSection';
 import ConflictSection from './sections/ConflictSection';
+import ProfileSection from './sections/ProfileSection';
 import type { PageProps } from '../../types/inertia';
-import type { ConflictSetting, SettingsValues, TelegramUserRow } from './types';
+import type { BusinessProfileData, ConflictSetting, SettingsValues, TelegramUserRow } from './types';
 
 interface Props extends PageProps {
     values: SettingsValues;
@@ -16,9 +17,11 @@ interface Props extends PageProps {
     telegramUsers: TelegramUserRow[];
     botTokenConfigured: boolean;
     warnings: string[];
+    profile: BusinessProfileData;
 }
 
 const NAV_ITEMS: { id: string; label: string }[] = [
+    { id: 'profil', label: 'Profil usaha' },
     { id: 'telegram', label: 'Telegram' },
     { id: 'teknisi', label: 'Nama teknisi' },
     { id: 'ambang', label: 'Ambang konfirmasi' },
@@ -27,14 +30,15 @@ const NAV_ITEMS: { id: string; label: string }[] = [
 ];
 
 export default function SettingsIndex() {
-    const { auth, nav, values, conflicts, telegramUsers, botTokenConfigured, warnings } = usePage<Props>().props;
-    const [activeSection, setActiveSection] = useState('telegram');
+    const { auth, nav, values, conflicts, telegramUsers, botTokenConfigured, warnings, profile } =
+        usePage<Props>().props;
+    const [activeSection, setActiveSection] = useState('profil');
 
     return (
         <AppLayout reviewCount={nav.reviewCount} currentPath="/pengaturan" user={auth.user}>
             <PageHeader
                 title="Pengaturan"
-                description="Bot Telegram, nama teknisi, ambang konfirmasi, pengingat, dan opsi penanganan bentrok."
+                description="Profil usaha, bot Telegram, nama teknisi, ambang konfirmasi, pengingat, dan opsi penanganan bentrok."
             />
 
             {warnings.length > 0 ? (
@@ -86,6 +90,7 @@ export default function SettingsIndex() {
                 </nav>
 
                 <div className="flex min-w-0 flex-col gap-4">
+                    <ProfileSection profile={profile} />
                     <TelegramSection users={telegramUsers} botTokenConfigured={botTokenConfigured} />
                     <ParserSection technicianNames={values.technician_names} />
                     <ThresholdSection values={values} />
