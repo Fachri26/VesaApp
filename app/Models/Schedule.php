@@ -24,6 +24,7 @@ class Schedule extends Model
         'code',
         'client_id',
         'contact_id',
+        'parse_result_id',
         'job_type',
         'starts_at',
         'window_end',
@@ -42,6 +43,7 @@ class Schedule extends Model
         return [
             'client_id' => 'integer',
             'contact_id' => 'integer',
+            'parse_result_id' => 'integer',
             'job_type' => JobType::class,
             'starts_at' => 'datetime',
             'window_end' => 'datetime',
@@ -78,5 +80,10 @@ class Schedule extends Model
     public function reminderLogs(): HasMany
     {
         return $this->hasMany(ReminderLog::class);
+    }
+
+    public function parseResult(): BelongsTo
+    {
+        return $this->belongsTo(ParseResult::class);
     }
 }
