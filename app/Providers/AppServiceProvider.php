@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Models\BusinessProfile;
+use App\Models\Document;
 use App\Models\Setting;
 use App\Policies\BusinessProfilePolicy;
+use App\Policies\DocumentPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Messaging\ChannelInterface;
@@ -59,6 +61,7 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::policy(Setting::class, SettingsPolicy::class);
         Gate::policy(BusinessProfile::class, BusinessProfilePolicy::class);
+        Gate::policy(Document::class, DocumentPolicy::class);
 
         RateLimiter::for('telegram-webhook', function (Request $request) {
             return Limit::perMinute((int) config('telegram.webhook.rate_limit_per_minute', 120))

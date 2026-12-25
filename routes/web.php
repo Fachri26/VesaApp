@@ -9,6 +9,7 @@ use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\ConflictController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
+use App\Http\Controllers\Web\DocumentController;
 use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\SettingsController;
@@ -55,6 +56,14 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/pengeluaran/{expense}/ubah', [ExpenseController::class, 'edit'])->name('expenses.edit');
     Route::put('/pengeluaran/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
     Route::delete('/pengeluaran/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+    Route::get('/dokumen', [DocumentController::class, 'index'])->name('documents.index');
+    Route::get('/dokumen/baru', [DocumentController::class, 'create'])->name('documents.create');
+    Route::post('/dokumen', [DocumentController::class, 'store'])->name('documents.store');
+    Route::get('/dokumen/{document}/ubah', [DocumentController::class, 'edit'])->name('documents.edit');
+    Route::put('/dokumen/{document}', [DocumentController::class, 'update'])->name('documents.update');
+    Route::delete('/dokumen/{document}', [DocumentController::class, 'destroy'])->name('documents.destroy');
+    Route::post('/dokumen/{document}/jadikan-invoice', [DocumentController::class, 'convertQuote'])->name('documents.convert');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
     Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');
