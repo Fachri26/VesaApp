@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
-// use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
+    use RefreshDatabase;
+
     /**
      * A basic test example.
      */
@@ -14,7 +17,13 @@ class ExampleTest extends TestCase
     {
         $this->withoutVite();
 
-        $response = $this->get('/');
+        $user = User::query()->create([
+            'name' => 'Admin Uji',
+            'email' => 'admin-uji@contoh.test',
+            'role' => 'admin',
+        ]);
+
+        $response = $this->actingAs($user)->get('/');
 
         $response->assertStatus(200);
     }

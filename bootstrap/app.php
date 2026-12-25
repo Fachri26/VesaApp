@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Middleware\EnforceSessionTimeout;
+use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -25,9 +28,19 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_PREFIX,
         );
 
+        $middleware->append(SecurityHeaders::class);
+
         $middleware->web(append: [
+            EnforceSessionTimeout::class,
             HandleInertiaRequests::class,
         ]);
+
+        $middleware->alias([
+            'admin' => EnsureUserIsAdmin::class,
+        ]);
+
+        $middleware->redirectGuestsTo(fn () => route('login'));
+        $middleware->redirectUsersTo(fn () => route('beranda'));
 
         // Webhook Telegram diautentikasi lewat header secret token, bukan sesi/CSRF.
         $middleware->preventRequestForgery(except: ['telegram/webhook']);

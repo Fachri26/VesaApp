@@ -114,4 +114,24 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Admin Web Access
+    |--------------------------------------------------------------------------
+    |
+    | Hanya email terdaftar di tabel users dengan peran berikut yang boleh
+    | membuka halaman admin. Peran developer dibatasi tambahan di AdminAccess.
+    |
+    */
+
+    'admin' => [
+        'allowed_roles' => ['admin', 'developer'],
+        'developer_allowed_in_testing' => (bool) env('AUTH_ALLOW_DEVELOPER', false),
+    ],
+
+    'rate_limits' => [
+        'login_per_minute' => (int) env('AUTH_LOGIN_RATE_LIMIT', 10),
+        'callback_per_minute' => (int) env('AUTH_CALLBACK_RATE_LIMIT', 10),
+    ],
+
 ];

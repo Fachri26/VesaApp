@@ -12,6 +12,7 @@
         "ext-pdo_pgsql": "*",
         "inertiajs/inertia-laravel": "^3.0",
         "laravel/framework": "^13.0",
+        "laravel/socialite": "^5.33",
         "laravel/tinker": "^3.0",
         "nutgram/nutgram": "5.0"
     },
