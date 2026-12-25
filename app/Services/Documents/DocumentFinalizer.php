@@ -86,8 +86,7 @@ class DocumentFinalizer
                     $targetStatus = $this->targetStatus($document, $totals->total);
                 } else {
                     $number = (string) $document->number;
-                    // T-041 mempertahankan status saat relock; snapshot mengikuti status tersimpan.
-                    $targetStatus = $status;
+                    $targetStatus = $this->relockStatus($document, $totals->total, $status);
                 }
 
                 $payload = $this->snapshots->build($documentId, $number, $targetStatus);
@@ -144,6 +143,17 @@ class DocumentFinalizer
         }
 
         return DocumentStatus::Lunas->value;
+    }
+
+    private function relockStatus(Document $document, int $total, string $current): string
+    {
+        $type = $document->type?->value ?? (string) $document->type;
+
+        if ($type !== DocumentType::Invoice->value || $current === DocumentStatus::Dibatalkan->value) {
+            return $current;
+        }
+
+        return $this->targetStatus($document, $total);
     }
 
     private function latestPdfPath(int $documentId): ?string

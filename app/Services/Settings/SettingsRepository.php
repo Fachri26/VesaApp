@@ -58,6 +58,12 @@ class SettingsRepository
             ];
         }
 
+        $definitions['conflict.K11'] = [
+            'type' => 'enum',
+            'default' => 'A',
+            'values' => ['A', 'B'],
+        ];
+
         return $definitions;
     }
 

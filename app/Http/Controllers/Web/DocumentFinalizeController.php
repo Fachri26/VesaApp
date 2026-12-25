@@ -103,9 +103,33 @@ class DocumentFinalizeController extends Controller
         return $this->streamPdf($bytes, $fresh);
     }
 
-    private function streamPdf(string $bytes, Document $document): StreamedResponse
+    public function pdfVersion(Request $request, Document $document, int $version): StreamedResponse
+    {
+        Gate::authorize('download', $document);
+
+        $snapshot = DocumentSnapshot::query()
+            ->where('document_id', $document->id)
+            ->where('version', $version)
+            ->first(['id', 'version', 'pdf_path']);
+
+        $path = $snapshot?->pdf_path;
+        $bytes = is_string($path) && $path !== '' ? $this->pdfs->get($path) : null;
+
+        if ($bytes === null) {
+            abort(404, 'PDF versi dokumen tidak ditemukan.');
+        }
+
+        return $this->streamPdf($bytes, $document, $version);
+    }
+
+    private function streamPdf(string $bytes, Document $document, ?int $version = null): StreamedResponse
     {
         $base = $document->number ?? 'draft-'.$document->id;
+
+        if ($version !== null) {
+            $base .= '-v'.$version;
+        }
+
         $filename = preg_replace('/[^A-Za-z0-9._-]+/', '-', $base) ?: 'dokumen';
 
         return response()->stream(

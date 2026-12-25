@@ -269,6 +269,7 @@ export default function ExpenseForm() {
                                     form.setData('schedule_id', '');
                                 }}
                                 invalid={Boolean(form.errors.client_id)}
+                                disabled={locked}
                             >
                                 <option value="">Tanpa klien</option>
                                 {clients.map((client) => (
@@ -285,7 +286,7 @@ export default function ExpenseForm() {
                                 value={form.data.schedule_id}
                                 onChange={(event) => form.setData('schedule_id', event.target.value)}
                                 invalid={Boolean(form.errors.schedule_id)}
-                                disabled={form.data.client_id === ''}
+                                disabled={locked || form.data.client_id === ''}
                             >
                                 <option value="">
                                     {form.data.client_id === '' ? 'Pilih klien terlebih dahulu' : 'Tanpa jadwal'}

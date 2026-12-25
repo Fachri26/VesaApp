@@ -20,6 +20,8 @@ interface DocumentData {
     is_unlocked: boolean;
     can_finalize: boolean;
     can_edit: boolean;
+    can_unlock?: boolean;
+    can_replace?: boolean;
     can_delete: boolean;
     can_convert: boolean;
     subject: string | null;
@@ -80,6 +82,7 @@ interface VersionRow {
     label: string;
     actor: string | null;
     created_at: string | null;
+    download_url?: string | null;
 }
 
 interface Props extends PageProps {
@@ -147,7 +150,11 @@ export default function DocumentShow() {
     const flashStatus = typeof flash?.status === 'string' ? flash.status : null;
 
     const [confirmOpen, setConfirmOpen] = useState(false);
+    const [unlockOpen, setUnlockOpen] = useState(false);
+    const [replaceOpen, setReplaceOpen] = useState(false);
     const [processing, setProcessing] = useState(false);
+    const [unlocking, setUnlocking] = useState(false);
+    const [replacing, setReplacing] = useState(false);
     const [toast, setToast] = useState<{ message: string; tone: 'success' | 'danger' } | null>(null);
 
     const typeLabel = TYPE_LABEL[document.type] ?? 'dokumen';
@@ -155,6 +162,69 @@ export default function DocumentShow() {
     const isInvoice = document.type === 'invoice';
     const isRefinalize = document.is_unlocked;
     const actionLabel = isRefinalize ? 'Finalkan ulang' : 'Finalkan';
+    const canUnlock = !document.is_draft && !document.is_unlocked && (document.can_unlock ?? true);
+    const canReplace = !document.is_draft && !document.is_unlocked && (document.can_replace ?? false);
+    const replaceBlockedTitle = isInvoice
+        ? 'Invoice yang masih memiliki pembayaran bersih tidak dapat diganti dengan dokumen baru.'
+        : 'Dokumen ini belum dapat diganti dengan dokumen baru.';
+
+    const submitUnlock = (reason: string) => {
+        setUnlocking(true);
+        setToast(null);
+
+        router.post(
+            `/dokumen/${document.id}/buka-kunci`,
+            { reason },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setUnlockOpen(false);
+                },
+                onError: (serverErrors) => {
+                    setUnlockOpen(false);
+                    setToast({
+                        message:
+                            serverErrors.reason ??
+                            serverErrors.document ??
+                            'Dokumen gagal dibuka kuncinya. Silakan coba lagi.',
+                        tone: 'danger',
+                    });
+                },
+                onFinish: () => {
+                    setUnlocking(false);
+                },
+            },
+        );
+    };
+
+    const submitReplace = (reason: string) => {
+        setReplacing(true);
+        setToast(null);
+
+        router.post(
+            `/dokumen/${document.id}/ganti-baru`,
+            { reason },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setReplaceOpen(false);
+                },
+                onError: (serverErrors) => {
+                    setReplaceOpen(false);
+                    setToast({
+                        message:
+                            serverErrors.reason ??
+                            serverErrors.document ??
+                            'Dokumen gagal diganti. Silakan coba lagi.',
+                        tone: 'danger',
+                    });
+                },
+                onFinish: () => {
+                    setReplacing(false);
+                },
+            },
+        );
+    };
 
     const submitFinalize = () => {
         setProcessing(true);
@@ -240,7 +310,7 @@ export default function DocumentShow() {
                             href={`/dokumen/${document.id}/ubah`}
                             className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-outline-input bg-surface px-4 text-label text-text transition-colors duration-150 hover:bg-surface-muted"
                         >
-                            Ubah draft
+                            {document.is_unlocked ? 'Ubah dokumen' : 'Ubah draft'}
                         </Link>
                     ) : null}
 
@@ -268,13 +338,24 @@ export default function DocumentShow() {
                         Unduh PDF
                     </a>
 
-                    {!document.is_draft ? (
+                    {canUnlock ? (
+                        <Button variant="secondary" onClick={() => setUnlockOpen(true)}>
+                            Buka kunci
+                        </Button>
+                    ) : null}
+
+                    {!document.is_draft && !document.is_unlocked ? (
                         <Button
                             variant="secondary"
-                            disabled
-                            title="Buka kunci tersedia pada tahap berikutnya (T-048)."
+                            disabled={!canReplace}
+                            title={canReplace ? undefined : replaceBlockedTitle}
+                            onClick={() => {
+                                if (canReplace) {
+                                    setReplaceOpen(true);
+                                }
+                            }}
                         >
-                            Buka kunci
+                            Ganti dengan dokumen baru
                         </Button>
                     ) : null}
 
@@ -282,13 +363,30 @@ export default function DocumentShow() {
                         <Button
                             variant="danger"
                             disabled
-                            title="Pembatalan invoice tersedia pada tahap berikutnya (T-048)."
+                            title="Pembatalan invoice tersedia pada tahap berikutnya (T-049)."
                         >
                             Batalkan invoice
                         </Button>
                     ) : null}
                 </div>
             </header>
+
+            {document.is_unlocked ? (
+                <div
+                    role="status"
+                    className="mb-6 rounded-card border border-outline bg-surface-muted p-4 text-sm text-text"
+                >
+                    <p className="font-medium">
+                        Kunci terbuka
+                        {document.unlocked_at ? ` sejak ${formatTimestamp(document.unlocked_at)}` : ''}
+                        {document.unlocked_by ? ` oleh ${document.unlocked_by}` : ''}.
+                    </p>
+                    <p className="mt-1 text-text-muted">
+                        Sunting isi dokumen lalu klik Finalkan ulang untuk mengunci kembali sebagai versi baru. Nomor
+                        dan PDF versi lama tetap tersimpan.
+                    </p>
+                </div>
+            ) : null}
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
                 <div className="flex flex-col gap-6 lg:col-span-2">
@@ -455,12 +553,22 @@ export default function DocumentShow() {
                                         <span className="w-6 shrink-0 text-xs font-medium text-primary">
                                             v{version.version}
                                         </span>
-                                        <div className="min-w-0">
+                                        <div className="min-w-0 flex-1">
                                             <p className="font-medium text-text">{version.label}</p>
                                             <p className="text-xs text-text-muted">
                                                 {formatTimestamp(version.created_at)}
                                                 {version.actor ? ` · oleh ${version.actor}` : ''}
                                             </p>
+                                            {version.download_url ? (
+                                                <a
+                                                    href={version.download_url}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="mt-1 inline-block text-xs font-medium text-primary hover:underline"
+                                                >
+                                                    Unduh v{version.version}
+                                                </a>
+                                            ) : null}
                                         </div>
                                     </li>
                                 ))}
@@ -538,9 +646,73 @@ export default function DocumentShow() {
                 </ConfirmDialog>
             ) : null}
 
+            {canUnlock ? (
+                <ConfirmDialog
+                    open={unlockOpen}
+                    title={`Buka kunci ${typeLabel} ini?`}
+                    description={`Membuka kunci ${document.display_number} akan menaikkan versi dan mencatat alasan di audit. Isi ${typeLabel} dapat disunting lalu difinalkan ulang sebagai versi baru tanpa mengubah nomor.`}
+                    confirmLabel={`Ya, buka kunci ${typeLabel}`}
+                    processing={unlocking}
+                    requireReason
+                    reasonLabel="Alasan buka kunci"
+                    reasonRequiredMessage="Alasan wajib diisi minimal 10 karakter."
+                    onConfirm={submitUnlock}
+                    onCancel={() => {
+                        if (!unlocking) {
+                            setUnlockOpen(false);
+                        }
+                    }}
+                >
+                    <div className="mt-4 rounded-control bg-surface-muted p-4 text-sm">
+                        <dl className="space-y-2">
+                            <div className="flex items-center justify-between gap-4">
+                                <dt className="text-text-muted">Nomor</dt>
+                                <dd className="text-right font-medium text-text">{document.number ?? '-'}</dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-4">
+                                <dt className="text-text-muted">Klien</dt>
+                                <dd className="text-right font-medium text-text">{document.client?.name ?? '-'}</dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-4">
+                                <dt className="text-text-muted">Total</dt>
+                                <dd className="text-right font-semibold text-text">{formatRupiah(document.total)}</dd>
+                            </div>
+                        </dl>
+                        <p className="mt-3 text-xs text-text-muted">
+                            Akibat: kunci terbuka sampai difinalkan ulang. PDF dan snapshot versi lama tidak ditimpa atau
+                            dihapus.
+                        </p>
+                    </div>
+                </ConfirmDialog>
+            ) : null}
+
+            {!document.is_draft && !document.is_unlocked ? (
+                <ConfirmDialog
+                    open={replaceOpen}
+                    title={`Ganti ${typeLabel} ini dengan dokumen baru?`}
+                    description={`Dokumen baru dibuat sebagai Draft salinan isi tanpa nomor. ${document.display_number} milik ${document.client?.name ?? 'klien'} senilai ${formatRupiah(document.total)} akan ditandai ${document.type === 'quote' ? 'Ditolak' : 'Dibatalkan'} dan tetap tersimpan.`}
+                    confirmLabel="Ya, ganti dengan dokumen baru"
+                    variant="danger"
+                    processing={replacing}
+                    requireReason
+                    reasonLabel="Alasan penggantian"
+                    reasonRequiredMessage="Alasan wajib diisi."
+                    onConfirm={submitReplace}
+                    onCancel={() => {
+                        if (!replacing) {
+                            setReplaceOpen(false);
+                        }
+                    }}
+                >
+                    <div className="mt-4 rounded-control bg-surface-muted p-4 text-xs text-text-muted">
+                        Nomor baru diberikan saat dokumen Draft baru difinalkan. Tindakan ini dicatat di audit.
+                    </div>
+                </ConfirmDialog>
+            ) : null}
+
             <Toast
-                message={toast?.message ?? flashStatus ?? errors?.document ?? null}
-                tone={toast?.tone ?? (errors?.document ? 'danger' : 'success')}
+                message={toast?.message ?? flashStatus ?? errors?.document ?? errors?.reason ?? null}
+                tone={toast?.tone ?? (errors?.document || errors?.reason ? 'danger' : 'success')}
                 onClose={() => {
                     setToast(null);
                 }}

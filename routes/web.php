@@ -12,6 +12,7 @@ use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
 use App\Http\Controllers\Web\DocumentController;
 use App\Http\Controllers\Web\DocumentFinalizeController;
+use App\Http\Controllers\Web\DocumentUnlockController;
 use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\SettingsController;
@@ -72,6 +73,11 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::post('/dokumen/{document}/jadikan-invoice', [DocumentController::class, 'convertQuote'])->name('documents.convert');
     Route::post('/dokumen/{document}/finalkan', [DocumentFinalizeController::class, 'store'])->name('documents.finalize');
     Route::get('/dokumen/{document}/pdf', [DocumentFinalizeController::class, 'pdf'])->name('documents.pdf');
+    Route::get('/dokumen/{document}/versi/{version}/pdf', [DocumentFinalizeController::class, 'pdfVersion'])
+        ->whereNumber('version')
+        ->name('documents.pdf.version');
+    Route::post('/dokumen/{document}/buka-kunci', [DocumentUnlockController::class, 'unlock'])->name('documents.unlock');
+    Route::post('/dokumen/{document}/ganti-baru', [DocumentUnlockController::class, 'replace'])->name('documents.replace');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
     Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');

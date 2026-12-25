@@ -178,9 +178,14 @@ class DocumentController extends Controller
             return back()->withErrors(['document' => $exception->getMessage()]);
         }
 
+        $updatedStatus = $updated->status?->value ?? (string) $updated->status;
+        $message = $updatedStatus === DocumentStatus::Draft->value
+            ? 'Draft berhasil diperbarui.'
+            : 'Perubahan dokumen tersimpan. Finalkan ulang untuk mengunci kembali.';
+
         return redirect()
             ->route('documents.edit', $updated)
-            ->with('status', 'Draft berhasil diperbarui.');
+            ->with('status', $message);
     }
 
     public function destroy(Request $request, Document $document): RedirectResponse
@@ -272,6 +277,18 @@ class DocumentController extends Controller
         $contact = $document->contact;
         $schedule = $document->schedule;
 
+        $canReplace = false;
+
+        if (! $isDraft && ! $unlocked) {
+            $canReplace = match ($type) {
+                DocumentType::Invoice->value => $net === 0
+                    && in_array($status, [DocumentStatus::Terkirim->value, DocumentStatus::MenungguCair->value], true),
+                DocumentType::Receipt->value => $status === DocumentStatus::Terbit->value,
+                DocumentType::Quote->value => $status === DocumentStatus::Terkirim->value,
+                default => false,
+            };
+        }
+
         return [
             'document' => [
                 'id' => (int) $document->id,
@@ -284,7 +301,9 @@ class DocumentController extends Controller
                 'is_draft' => $isDraft,
                 'is_unlocked' => $unlocked,
                 'can_finalize' => $isDraft || $unlocked,
-                'can_edit' => $isDraft,
+                'can_edit' => $isDraft || $unlocked,
+                'can_unlock' => ! $isDraft && ! $unlocked,
+                'can_replace' => $canReplace,
                 'can_delete' => $isDraft,
                 'can_convert' => $type === DocumentType::Quote->value
                     && ! in_array($status, [DocumentStatus::Ditolak->value, DocumentStatus::Kedaluwarsa->value], true),
@@ -441,7 +460,7 @@ class DocumentController extends Controller
     }
 
     /**
-     * @return array{versions: list<array{version: int, label: string, actor: string|null, created_at: string|null}>, finalized_at: string|null, finalized_by: string|null}
+     * @return array{versions: list<array{version: int, label: string, actor: string|null, created_at: string|null, download_url: string|null}>, finalized_at: string|null, finalized_by: string|null}
      */
     private function versionHistory(int $documentId): array
     {
@@ -459,23 +478,34 @@ class DocumentController extends Controller
         $auditRows = DB::table('audit_logs')
             ->where('entry_type', 'document')
             ->where('entry_id', $documentId)
-            ->whereIn('action', ['finalized', 'refinalized'])
+            ->whereIn('action', ['finalized', 'refinalized', 'unlocked'])
             ->orderBy('id')
             ->get(['action', 'actor', 'changes']);
 
         $finalAudits = [];
+        $unlockVersions = [];
 
         foreach ($auditRows as $row) {
             $changes = is_string($row->changes)
                 ? json_decode($row->changes, true)
                 : (array) $row->changes;
 
-            if (is_array($changes) && isset($changes['version'])) {
-                $finalAudits[(int) $changes['version']] = [
-                    'action' => (string) $row->action,
-                    'actor' => $row->actor !== null ? (string) $row->actor : null,
-                ];
+            if (! is_array($changes) || ! isset($changes['version'])) {
+                continue;
             }
+
+            $version = (int) $changes['version'];
+
+            if ((string) $row->action === 'unlocked') {
+                $unlockVersions[$version] = true;
+
+                continue;
+            }
+
+            $finalAudits[$version] = [
+                'action' => (string) $row->action,
+                'actor' => $row->actor !== null ? (string) $row->actor : null,
+            ];
         }
 
         $versions = [];
@@ -493,6 +523,7 @@ class DocumentController extends Controller
                 'created_at' => $snapshot->created_at !== null
                     ? CarbonImmutable::instance($snapshot->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
                     : null,
+                'download_url' => '/dokumen/'.$documentId.'/versi/'.$version.'/pdf',
             ];
         }
 
@@ -503,13 +534,18 @@ class DocumentController extends Controller
                 continue;
             }
 
+            $label = $version === 1
+                ? 'Draft dibuat'
+                : (isset($unlockVersions[$version]) ? 'Kunci dibuka' : 'Draft diperbarui');
+
             $versions[] = [
                 'version' => $version,
-                'label' => $version === 1 ? 'Draft dibuat' : 'Draft diperbarui',
+                'label' => $label,
                 'actor' => null,
                 'created_at' => $entryVersion->created_at !== null
                     ? CarbonImmutable::parse((string) $entryVersion->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
                     : null,
+                'download_url' => null,
             ];
         }
 
@@ -598,7 +634,7 @@ class DocumentController extends Controller
             'discount' => (int) $document->discount,
             'total' => (int) $document->total,
             'version' => (int) $document->version,
-            'locked' => $status !== DocumentStatus::Draft->value,
+            'locked' => $status !== DocumentStatus::Draft->value && $document->unlocked_at === null,
             'can_convert' => $type === DocumentType::Quote->value
                 && ! in_array($status, [DocumentStatus::Ditolak->value, DocumentStatus::Kedaluwarsa->value], true),
             'items' => $items,

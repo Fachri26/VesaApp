@@ -47,4 +47,14 @@ class DocumentPolicy extends BasePolicy
     {
         return $this->allowAdmin($user);
     }
+
+    public function unlock(User $user, Document $document): Response
+    {
+        return $this->allowAdmin($user);
+    }
+
+    public function replace(User $user, Document $document): Response
+    {
+        return $this->allowAdmin($user);
+    }
 }

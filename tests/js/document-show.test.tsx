@@ -123,7 +123,7 @@ describe('Documents/Show', () => {
         );
     });
 
-    it('dokumen terkunci menampilkan tombol nonaktif tahap berikutnya tanpa tombol Finalkan', () => {
+    it('dokumen terkunci menampilkan Buka kunci dan dialog alasan yang menyebut nomor, klien, nominal, akibat', () => {
         const original = { ...props.document };
 
         try {
@@ -136,6 +136,8 @@ describe('Documents/Show', () => {
                 is_draft: false,
                 can_finalize: false,
                 can_edit: false,
+                can_unlock: true,
+                can_replace: false,
                 finalized_at: '2026-12-12T02:42:00Z',
                 finalized_by: 'admin@contoh.test',
             });
@@ -145,9 +147,61 @@ describe('Documents/Show', () => {
             expect(screen.getByRole('heading', { name: 'INV-2026-0041' })).toBeInTheDocument();
             expect(screen.getByText('Dibayar sebagian')).toBeInTheDocument();
             expect(screen.queryByRole('button', { name: 'Finalkan' })).not.toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Buka kunci' })).toBeDisabled();
+            expect(screen.getByRole('button', { name: 'Buka kunci' })).toBeEnabled();
+            expect(screen.getByRole('button', { name: 'Ganti dengan dokumen baru' })).toBeDisabled();
             expect(screen.getByRole('button', { name: 'Batalkan invoice' })).toBeDisabled();
             expect(screen.getByRole('button', { name: 'Catat pembayaran' })).toBeDisabled();
+
+            fireEvent.click(screen.getByRole('button', { name: 'Buka kunci' }));
+
+            const dialog = screen.getByRole('dialog');
+            expect(dialog).toHaveTextContent('Buka kunci invoice ini?');
+            expect(dialog).toHaveTextContent('INV-2026-0041');
+            expect(dialog).toHaveTextContent('Klinik Sehat');
+            expect(dialog).toHaveTextContent('Rp 1.250.000');
+            expect(dialog).toHaveTextContent('PDF dan snapshot versi lama tidak ditimpa atau dihapus');
+
+            fireEvent.change(within(dialog).getByLabelText(/Alasan buka kunci/), {
+                target: { value: 'Koreksi harga pekerjaan' },
+            });
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, buka kunci invoice' }));
+
+            expect(postMock).toHaveBeenCalledWith(
+                '/dokumen/41/buka-kunci',
+                { reason: 'Koreksi harga pekerjaan' },
+                expect.objectContaining({ preserveScroll: true }),
+            );
+        } finally {
+            Object.assign(props.document, original);
+        }
+    });
+
+    it('dokumen dengan kunci terbuka menampilkan banner, tombol Ubah dokumen, dan Finalkan ulang', () => {
+        const original = { ...props.document };
+
+        try {
+            Object.assign(props.document, {
+                number: 'INV-2026-0041',
+                display_number: 'INV-2026-0041',
+                status: 'Terkirim',
+                version: 3,
+                locked: false,
+                is_draft: false,
+                is_unlocked: true,
+                can_finalize: true,
+                can_edit: true,
+                can_unlock: false,
+                can_replace: false,
+                unlocked_at: '2026-12-20T03:00:00Z',
+                unlocked_by: 'admin@contoh.test',
+            });
+
+            render(<DocumentShow />);
+
+            expect(screen.getByRole('status')).toHaveTextContent('Kunci terbuka');
+            expect(screen.getByRole('link', { name: 'Ubah dokumen' })).toHaveAttribute('href', '/dokumen/41/ubah');
+            expect(screen.getByRole('button', { name: 'Finalkan ulang' })).toBeEnabled();
+            expect(screen.queryByRole('button', { name: 'Buka kunci' })).not.toBeInTheDocument();
         } finally {
             Object.assign(props.document, original);
         }
