@@ -18,6 +18,14 @@ enum ConflictKind: string
     case K12 = 'K12';
 
     /**
+     * K10 dan K12 adalah aturan tetap sehingga tidak dibuka sebagai kasus beropsi.
+     */
+    public function hasOptions(): bool
+    {
+        return $this !== self::K10 && $this !== self::K12;
+    }
+
+    /**
      * @return list<string>
      */
     public static function values(): array

@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Telegram\TelegramBotFactory;
 use App\Services\Messaging\Telegram\TelegramChannel;
@@ -24,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(ConflictRegistry::class);
         $this->app->singleton(TelegramBotFactory::class);
         $this->app->singleton(Nutgram::class, fn ($app) => $app->make(TelegramBotFactory::class)->make());
         $this->app->singleton(ChannelInterface::class, fn ($app) => new TelegramChannel(

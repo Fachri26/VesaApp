@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Telegram\WebhookController;
 use App\Http\Controllers\Web\ClientContactController;
 use App\Http\Controllers\Web\ClientController;
+use App\Http\Controllers\Web\ConflictController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
 use Illuminate\Support\Facades\Route;
@@ -47,6 +48,10 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::delete('/kontak/{contact}', [ContactController::class, 'destroy'])->name('contacts.destroy');
     Route::post('/kontak/{contact}/alias', [ContactAliasController::class, 'store'])->name('contacts.aliases.store');
     Route::delete('/kontak/{contact}/alias/{alias}', [ContactAliasController::class, 'destroy'])->name('contacts.aliases.destroy');
+
+    Route::post('/perlu-ditinjau/bentrok/{conflictCase}/selesaikan', [ConflictController::class, 'resolve'])
+        ->middleware('throttle:replay')
+        ->name('conflicts.resolve');
 });
 
 Route::post('/telegram/webhook', WebhookController::class)
