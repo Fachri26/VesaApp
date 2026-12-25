@@ -7,8 +7,11 @@ use App\Http\Requests\StoreClientRequest;
 use App\Http\Requests\UpdateClientRequest;
 use App\Models\Client;
 use App\Models\Contact;
+use App\Models\Document;
 use App\Models\Schedule;
+use App\Services\Clients\ClientMergeService;
 use App\Services\Clients\ClientService;
+use App\Services\Documents\PaymentLedger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -19,6 +22,8 @@ class ClientController extends Controller
 {
     public function __construct(
         private readonly ClientService $clients,
+        private readonly ClientMergeService $merges,
+        private readonly PaymentLedger $ledger,
     ) {}
 
     public function index(Request $request): Response
@@ -79,8 +84,11 @@ class ClientController extends Controller
             'mergedInto:id,name',
         ]);
 
-        $schedules = $client->schedules()
+        $historyIds = $this->merges->historyClientIds($client);
+
+        $schedules = Schedule::query()
             ->withTrashed()
+            ->whereIn('client_id', $historyIds)
             ->orderByDesc('starts_at')
             ->orderByDesc('id')
             ->get();
@@ -92,13 +100,35 @@ class ClientController extends Controller
             ->orderBy('name')
             ->get();
 
+        $historyDocuments = Document::query()
+            ->with('client:id,name')
+            ->whereIn('client_id', $historyIds)
+            ->orderByDesc('issued_on')
+            ->orderByDesc('id')
+            ->get();
+
+        $documents = $historyDocuments
+            ->map(fn (Document $document): array => $this->documentSummary($document))
+            ->all();
+
+        $receivables = $historyDocuments
+            ->filter(static function (Document $document): bool {
+                $status = $document->status?->value ?? (string) $document->status;
+
+                return $document->type?->value === 'invoice'
+                    && ! in_array($status, ['Draft', 'Lunas', 'Dibatalkan'], true);
+            })
+            ->map(fn (Document $document): array => $this->receivableSummary($document))
+            ->values()
+            ->all();
+
         return Inertia::render('Clients/Show', [
             'client' => $this->detail($client),
             'contacts' => $client->contacts->map(fn (Contact $contact): array => $this->contact($contact, true))->all(),
             'availableContacts' => $availableContacts->map(fn (Contact $contact): array => $this->contact($contact, false))->all(),
             'schedules' => $schedules->map(fn (Schedule $schedule): array => $this->schedule($schedule))->all(),
-            'documents' => [],
-            'receivables' => [],
+            'documents' => $documents,
+            'receivables' => $receivables,
             'canDelete' => ! $this->clients->clientHasHistory($client),
         ]);
     }
@@ -196,6 +226,52 @@ class ClientController extends Controller
                 'id' => $client->mergedInto->id,
                 'name' => $client->mergedInto->name,
             ] : null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function documentSummary(Document $document): array
+    {
+        $status = $document->status?->value ?? (string) $document->status;
+
+        return [
+            'id' => (int) $document->id,
+            'type' => $document->type?->value ?? (string) $document->type,
+            'number' => $document->number,
+            'display_number' => $document->number ?? 'Draft',
+            'status' => $status,
+            'client_id' => (int) $document->client_id,
+            'client_name' => $document->client?->name,
+            'subject' => $document->subject,
+            'issued_on' => $document->issued_on?->toDateString(),
+            'due_on' => $document->due_on?->toDateString(),
+            'total' => (int) $document->total,
+            'locked' => $status !== 'Draft',
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function receivableSummary(Document $document): array
+    {
+        $total = (int) $document->total;
+        $paid = $this->ledger->net((int) $document->id);
+
+        return [
+            'id' => (int) $document->id,
+            'number' => $document->number,
+            'display_number' => $document->number ?? 'Draft',
+            'status' => $document->status?->value ?? (string) $document->status,
+            'client_id' => (int) $document->client_id,
+            'client_name' => $document->client?->name,
+            'subject' => $document->subject,
+            'due_on' => $document->due_on?->toDateString(),
+            'total' => $total,
+            'paid' => $paid,
+            'remaining' => max(0, $total - $paid),
         ];
     }
 

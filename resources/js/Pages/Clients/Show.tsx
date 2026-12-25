@@ -13,7 +13,7 @@ import EntryCode from '../../Components/EntryCode';
 import EmptyState from '../../Components/EmptyState';
 import ConfirmDialog from '../../Components/ConfirmDialog';
 import Toast from '../../Components/Toast';
-import { formatJamWib, formatTanggalTabel } from '../../lib/format';
+import { formatJamWib, formatRupiah, formatTanggalTabel } from '../../lib/format';
 import type { PageProps } from '../../types/inertia';
 
 interface ClientDetail {
@@ -47,13 +47,48 @@ interface ScheduleRow {
     deleted_at: string | null;
 }
 
+interface DocumentRow {
+    id: number;
+    type: string;
+    number: string | null;
+    display_number: string;
+    status: string;
+    client_id: number;
+    client_name: string | null;
+    subject: string | null;
+    issued_on: string | null;
+    due_on: string | null;
+    total: number;
+    locked: boolean;
+}
+
+interface ReceivableRow {
+    id: number;
+    number: string | null;
+    display_number: string;
+    status: string;
+    client_id: number;
+    client_name: string | null;
+    subject: string | null;
+    due_on: string | null;
+    total: number;
+    paid: number;
+    remaining: number;
+}
+
+const TYPE_LABELS: Record<string, string> = {
+    invoice: 'Invoice',
+    quote: 'Penawaran',
+    receipt: 'Kwitansi',
+};
+
 interface Props extends PageProps {
     client: ClientDetail;
     contacts: ContactItem[];
     availableContacts: ContactItem[];
     schedules: ScheduleRow[];
-    documents: unknown[];
-    receivables: unknown[];
+    documents: DocumentRow[];
+    receivables: ReceivableRow[];
     canDelete: boolean;
 }
 
@@ -67,7 +102,8 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 export default function ClientShow() {
-    const { auth, nav, client, contacts, availableContacts, schedules, canDelete } = usePage<Props>().props;
+    const { auth, nav, client, contacts, availableContacts, schedules, documents, receivables, canDelete } =
+        usePage<Props>().props;
     const [tab, setTab] = useState<Tab>('kontak');
     const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
     const [toast, setToast] = useState<string | null>(null);
@@ -126,6 +162,14 @@ export default function ClientShow() {
                         >
                             Ubah
                         </Link>
+                        {client.archived_at === null && client.merged_into === null ? (
+                            <Link
+                                href={`/klien/${client.id}/gabung`}
+                                className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-outline-input bg-surface px-4 text-label text-text hover:bg-surface-muted"
+                            >
+                                Gabung klien
+                            </Link>
+                        ) : null}
                         {client.archived_at === null ? (
                             <Button variant="secondary" onClick={() => setConfirm('archive')}>
                                 Arsipkan
@@ -361,13 +405,105 @@ export default function ClientShow() {
 
             {tab === 'dokumen' ? (
                 <section id="panel-dokumen" role="tabpanel" aria-labelledby="tab-dokumen">
-                    <EmptyState title="Belum ada dokumen" description="Dokumen klien akan tampil di sini setelah fitur dokumen tersedia." />
+                    {documents.length === 0 ? (
+                        <EmptyState title="Belum ada dokumen" description="Penawaran, invoice, dan kwitansi klien akan tampil di sini." />
+                    ) : (
+                        <Table
+                            caption="Riwayat dokumen klien"
+                            columns={[
+                                {
+                                    key: 'display_number',
+                                    header: 'Nomor',
+                                    render: (row) => <EntryCode code={row.display_number} />,
+                                },
+                                {
+                                    key: 'type',
+                                    header: 'Jenis',
+                                    render: (row) => TYPE_LABELS[row.type] ?? row.type,
+                                },
+                                {
+                                    key: 'status',
+                                    header: 'Status',
+                                    render: (row) => <StatusBadge status={row.status} />,
+                                },
+                                {
+                                    key: 'issued_on',
+                                    header: 'Tanggal',
+                                    render: (row) => (row.issued_on ? formatTanggalTabel(row.issued_on) : '-'),
+                                },
+                                {
+                                    key: 'client_name',
+                                    header: 'Klien',
+                                    render: (row) =>
+                                        row.client_id === client.id ? (
+                                            row.client_name ?? '-'
+                                        ) : (
+                                            <span>
+                                                {row.client_name ?? '-'}{' '}
+                                                <span className="text-xs text-text-muted">(riwayat gabungan)</span>
+                                            </span>
+                                        ),
+                                },
+                                {
+                                    key: 'total',
+                                    header: 'Total',
+                                    align: 'right',
+                                    render: (row) => formatRupiah(row.total),
+                                },
+                            ]}
+                            rows={documents}
+                            rowKey={(row) => row.id}
+                        />
+                    )}
                 </section>
             ) : null}
 
             {tab === 'piutang' ? (
                 <section id="panel-piutang" role="tabpanel" aria-labelledby="tab-piutang">
-                    <EmptyState title="Belum ada piutang" description="Piutang klien akan tampil di sini setelah fitur pembayaran tersedia." />
+                    {receivables.length === 0 ? (
+                        <EmptyState title="Belum ada piutang" description="Invoice yang belum lunas akan tampil di sini." />
+                    ) : (
+                        <Table
+                            caption="Piutang klien"
+                            columns={[
+                                {
+                                    key: 'display_number',
+                                    header: 'Nomor',
+                                    render: (row) => <EntryCode code={row.display_number} />,
+                                },
+                                {
+                                    key: 'status',
+                                    header: 'Status',
+                                    render: (row) => <StatusBadge status={row.status} />,
+                                },
+                                {
+                                    key: 'due_on',
+                                    header: 'Jatuh tempo',
+                                    render: (row) => (row.due_on ? formatTanggalTabel(row.due_on) : '-'),
+                                },
+                                {
+                                    key: 'total',
+                                    header: 'Total',
+                                    align: 'right',
+                                    render: (row) => formatRupiah(row.total),
+                                },
+                                {
+                                    key: 'paid',
+                                    header: 'Dibayar',
+                                    align: 'right',
+                                    render: (row) => formatRupiah(row.paid),
+                                },
+                                {
+                                    key: 'remaining',
+                                    header: 'Sisa',
+                                    align: 'right',
+                                    render: (row) => formatRupiah(row.remaining),
+                                },
+                            ]}
+                            rows={receivables}
+                            rowKey={(row) => row.id}
+                        />
+                    )}
                 </section>
             ) : null}
 

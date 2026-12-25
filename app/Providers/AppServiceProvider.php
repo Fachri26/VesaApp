@@ -9,6 +9,7 @@ use App\Policies\BusinessProfilePolicy;
 use App\Policies\DocumentPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
+use App\Services\Conflicts\Handlers\K5Handler;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Telegram\TelegramBotFactory;
 use App\Services\Messaging\Telegram\TelegramChannel;
@@ -62,6 +63,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Setting::class, SettingsPolicy::class);
         Gate::policy(BusinessProfile::class, BusinessProfilePolicy::class);
         Gate::policy(Document::class, DocumentPolicy::class);
+
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K5Handler::class));
 
         RateLimiter::for('telegram-webhook', function (Request $request) {
             return Limit::perMinute((int) config('telegram.webhook.rate_limit_per_minute', 120))

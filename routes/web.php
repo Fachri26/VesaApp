@@ -6,6 +6,7 @@ use App\Http\Controllers\Web\BusinessAssetController;
 use App\Http\Controllers\Web\BusinessProfileController;
 use App\Http\Controllers\Web\ClientContactController;
 use App\Http\Controllers\Web\ClientController;
+use App\Http\Controllers\Web\ClientMergeController;
 use App\Http\Controllers\Web\ConflictController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
@@ -46,6 +47,9 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::delete('/klien/{client}', [ClientController::class, 'destroy'])->name('clients.destroy');
     Route::post('/klien/{client}/kontak/{contact}', [ClientContactController::class, 'attach'])->name('clients.contacts.attach');
     Route::delete('/klien/{client}/kontak/{contact}', [ClientContactController::class, 'detach'])->name('clients.contacts.detach');
+    Route::get('/klien/{client}/gabung', [ClientMergeController::class, 'preview'])->name('clients.merge.preview');
+    Route::post('/klien/{client}/gabung', [ClientMergeController::class, 'store'])->name('clients.merge.store');
+    Route::post('/klien/{client}/gabung/tandai', [ClientMergeController::class, 'mark'])->name('clients.merge.mark');
 
     Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::get('/pengeluaran/baru', [ExpenseController::class, 'create'])->name('expenses.create');
