@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Telegram\WebhookController;
+use App\Http\Controllers\Web\BusinessAssetController;
+use App\Http\Controllers\Web\BusinessProfileController;
 use App\Http\Controllers\Web\ClientContactController;
 use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\ConflictController;
@@ -60,6 +62,13 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::put('/pengaturan/pengingat', [SettingsController::class, 'updateReminder'])->name('settings.reminder.update');
     Route::put('/pengaturan/bentrok', [SettingsController::class, 'updateConflictOptions'])->name('settings.conflicts.update');
     Route::put('/pengaturan/parser', [SettingsController::class, 'updateParser'])->name('settings.parser.update');
+    Route::get('/pengaturan/profil', [BusinessProfileController::class, 'edit'])->name('settings.profile.edit');
+    Route::put('/pengaturan/profil', [BusinessProfileController::class, 'update'])->name('settings.profile.update');
+    Route::post('/pengaturan/profil/aset/{asset}', [BusinessProfileController::class, 'updateAsset'])->name('settings.profile.asset.update');
+    Route::delete('/pengaturan/profil/aset/{asset}', [BusinessProfileController::class, 'deleteAsset'])->name('settings.profile.asset.delete');
+    Route::get('/pengaturan/profil/aset/{asset}', [BusinessAssetController::class, 'show'])
+        ->middleware('signed')
+        ->name('business.assets.show');
 
     Route::get('/kontak/baru', [ContactController::class, 'create'])->name('contacts.create');
     Route::post('/kontak', [ContactController::class, 'store'])->name('contacts.store');

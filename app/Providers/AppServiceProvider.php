@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Models\BusinessProfile;
 use App\Models\Setting;
+use App\Policies\BusinessProfilePolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Messaging\ChannelInterface;
@@ -56,6 +58,7 @@ class AppServiceProvider extends ServiceProvider
         TelegramMode::assertValid();
 
         Gate::policy(Setting::class, SettingsPolicy::class);
+        Gate::policy(BusinessProfile::class, BusinessProfilePolicy::class);
 
         RateLimiter::for('telegram-webhook', function (Request $request) {
             return Limit::perMinute((int) config('telegram.webhook.rate_limit_per_minute', 120))

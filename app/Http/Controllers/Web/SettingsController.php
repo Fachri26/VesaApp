@@ -11,10 +11,12 @@ use App\Http\Requests\Settings\UpdateThresholdSettingsRequest;
 use App\Models\Setting;
 use App\Models\TelegramUser;
 use App\Services\Audit\AuditLogger;
+use App\Services\Business\BusinessProfileService;
 use App\Services\Settings\SettingsRepository;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -107,6 +109,7 @@ class SettingsController extends Controller
     public function __construct(
         private readonly SettingsRepository $settings,
         private readonly AuditLogger $audit,
+        private readonly BusinessProfileService $profiles,
     ) {}
 
     public function index(): Response
@@ -145,7 +148,48 @@ class SettingsController extends Controller
             'telegramUsers' => $telegramUsers,
             'botTokenConfigured' => filled(config('services.telegram.bot_token')),
             'warnings' => $this->warnings(),
+            'profile' => $this->profileProps(),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function profileProps(): array
+    {
+        $profile = $this->profiles->profile();
+
+        $assetUrl = static function (string $asset) use ($profile): ?string {
+            $field = match ($asset) {
+                'logo' => 'logo_path',
+                'stamp' => 'stamp_path',
+                'signature' => 'signature_path',
+            };
+
+            if (! filled($profile->getAttribute($field))) {
+                return null;
+            }
+
+            return URL::temporarySignedRoute(
+                'business.assets.show',
+                now()->addMinutes(10),
+                ['asset' => $asset],
+            );
+        };
+
+        return [
+            'name' => (string) $profile->name,
+            'address' => (string) ($profile->address ?? ''),
+            'phone' => $profile->phone,
+            'email' => $profile->email,
+            'bank_account' => $profile->bank_account,
+            'default_payment_terms' => $profile->default_payment_terms,
+            'default_warranty' => $profile->default_warranty,
+            'default_notes' => $profile->default_notes,
+            'logo_url' => $assetUrl('logo'),
+            'stamp_url' => $assetUrl('stamp'),
+            'signature_url' => $assetUrl('signature'),
+        ];
     }
 
     public function updateBot(UpdateBotSettingsRequest $request): RedirectResponse
