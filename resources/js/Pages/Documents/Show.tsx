@@ -11,6 +11,8 @@ import ReceiptFromPaymentsDialog from '../../Components/Payments/ReceiptFromPaym
 import type { ReceiptablePayment } from '../../Components/Payments/ReceiptFromPaymentsDialog';
 import StatusBadge from '../../Components/StatusBadge';
 import Toast from '../../Components/Toast';
+import MarginPanel from '../../Components/Documents/MarginPanel';
+import type { MarginData } from '../../Components/Documents/MarginPanel';
 import { formatJamWib, formatRupiah, formatTanggal, formatTanggalTabel } from '../../lib/format';
 import type { PageProps } from '../../types/inertia';
 
@@ -133,6 +135,7 @@ interface Props extends PageProps {
     next_number: string | null;
     download_url: string;
     today?: string;
+    margin?: MarginData | null;
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -205,6 +208,7 @@ export default function DocumentShow() {
         versions,
         next_number,
         download_url,
+        margin = null,
     } = page.props;
     const flash = (page as unknown as { flash?: Record<string, unknown> }).flash;
     const errors = page.props.errors as Record<string, string> | undefined;
@@ -897,6 +901,8 @@ export default function DocumentShow() {
                             ) : null}
                         </dl>
                     </section>
+
+                    {margin ? <MarginPanel margin={margin} /> : null}
 
                     <section className="rounded-card border border-outline bg-surface p-5">
                         <h2 className="mb-3 text-section-title text-text">Riwayat versi</h2>

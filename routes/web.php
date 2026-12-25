@@ -58,6 +58,7 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::get('/pengeluaran/baru', [ExpenseController::class, 'create'])->name('expenses.create');
     Route::post('/pengeluaran', [ExpenseController::class, 'store'])->name('expenses.store');
+    Route::post('/pengeluaran/tagihkan', [ExpenseController::class, 'bill'])->name('expenses.bill');
     Route::get('/pengeluaran/kategori', [ExpenseCategoryController::class, 'index'])->name('expenses.categories.index');
     Route::post('/pengeluaran/kategori', [ExpenseCategoryController::class, 'store'])->name('expenses.categories.store');
     Route::put('/pengeluaran/kategori/{category}', [ExpenseCategoryController::class, 'update'])->name('expenses.categories.update');
