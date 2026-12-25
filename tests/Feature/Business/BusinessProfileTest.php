@@ -219,6 +219,7 @@ class BusinessProfileTest extends TestCase
         Storage::disk('private')->assertExists($secondPath);
 
         $document = Document::factory()->create();
+        DB::statement("SELECT public.fn_document_add_grant(?, 'finalisasi', 'uji', 'fixture', NULL)", [$document->id]);
         DB::table('document_snapshots')->insert([
             'document_id' => $document->id,
             'version' => 1,
