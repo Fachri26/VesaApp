@@ -37,4 +37,14 @@ class DocumentPolicy extends BasePolicy
     {
         return $this->allowAdmin($user);
     }
+
+    public function finalize(User $user, Document $document): Response
+    {
+        return $this->allowAdmin($user);
+    }
+
+    public function download(User $user, Document $document): Response
+    {
+        return $this->allowAdmin($user);
+    }
 }
