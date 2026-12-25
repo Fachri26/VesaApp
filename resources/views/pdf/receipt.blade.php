@@ -85,6 +85,10 @@
         <div class="receipt-note">Note : {!! nl2br(e($view['receipt']['note'])) !!}</div>
     @endif
 
+    @if (!empty($view['receipt']['stamp_note']))
+        <div class="receipt-stamp-note">{{ $view['receipt']['stamp_note'] }}</div>
+    @endif
+
     <table class="receipt-foot">
         <tr>
             <td></td>

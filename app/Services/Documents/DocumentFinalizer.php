@@ -55,39 +55,18 @@ class DocumentFinalizer
                     );
                 }
 
+                $type = $document->type?->value ?? (string) $document->type;
                 $rawItems = $this->snapshots->rawItems($documentId);
-
-                if ($rawItems === []) {
-                    throw new InvalidArgumentException('Dokumen harus memiliki minimal satu item sebelum difinalkan.');
-                }
-
-                $taxPercent = $this->normalizeDecimal($document->getRawOriginal('tax_percent'));
-
-                try {
-                    $totals = $this->calculator->calculate(
-                        array_map(static fn (array $item): array => [
-                            'qty' => $item['qty'],
-                            'unit_price' => $item['unit_price'],
-                        ], $rawItems),
-                        (int) $document->discount,
-                        $taxPercent,
-                    );
-                } catch (InvalidArgumentException|OverflowException) {
-                    throw new InvalidArgumentException('Total dokumen tidak dapat dihitung ulang. Periksa item dan diskon.');
-                }
-
-                if ($totals->total !== (int) $document->total) {
-                    throw new InvalidArgumentException('Total dokumen tidak sesuai hasil perhitungan ulang. Perbarui draft lalu coba lagi.');
-                }
+                $total = $this->resolveTotal($document, $type, $rawItems);
 
                 $isDraft = $status === DocumentStatus::Draft->value;
 
                 if ($isDraft) {
                     $number = $this->state->allocateNumber($documentId, $actor);
-                    $targetStatus = $this->targetStatus($document, $totals->total);
+                    $targetStatus = $this->targetStatus($document, $total);
                 } else {
                     $number = (string) $document->number;
-                    $targetStatus = $this->relockStatus($document, $totals->total, $status);
+                    $targetStatus = $this->relockStatus($document, $total, $status);
                 }
 
                 $payload = $this->snapshots->build($documentId, $number, $targetStatus);
@@ -119,6 +98,86 @@ class DocumentFinalizer
 
             throw $exception;
         }
+    }
+
+    /**
+     * @param  list<array{type: string, description: string, qty: string, unit: string|null, unit_price: int, position: int}>  $rawItems
+     */
+    private function resolveTotal(Document $document, string $type, array $rawItems): int
+    {
+        if ($type === DocumentType::Receipt->value) {
+            $hasDetail = DB::table('receipt_details')->where('document_id', $document->id)->exists();
+            $hasPivot = DB::table('receipt_payments')->where('receipt_id', $document->id)->exists();
+
+            if ($hasDetail && ! $hasPivot) {
+                // Kwitansi langsung wajib melalui ReceiptService::finalizeDirect yang mencatat pembayaran lebih dulu.
+                throw new InvalidArgumentException('Kwitansi langsung harus difinalkan melalui jalur kwitansi langsung.');
+            }
+        }
+
+        if ($type === DocumentType::Receipt->value && $rawItems === []) {
+            $linked = DB::table('receipt_payments')
+                ->join('payments', 'payments.id', '=', 'receipt_payments.payment_id')
+                ->where('receipt_payments.receipt_id', $document->id)
+                ->pluck('payments.amount');
+
+            if ($linked->isNotEmpty()) {
+                $sum = 0;
+
+                foreach ($linked as $amount) {
+                    $sum += (int) $amount;
+                }
+
+                if ($sum < 1 || $sum > Money::MAX_SAFE) {
+                    throw new InvalidArgumentException('Total kwitansi tidak valid.');
+                }
+
+                if ($sum !== (int) $document->total) {
+                    throw new InvalidArgumentException('Total kwitansi tidak sesuai jumlah pembayaran yang dirujuk.');
+                }
+
+                return $sum;
+            }
+
+            $detail = DB::table('receipt_details')->where('document_id', $document->id)->first();
+
+            if (
+                $detail === null
+                || trim((string) $detail->payer_name) === ''
+                || trim((string) $detail->category) === ''
+                || trim((string) $detail->method) === ''
+            ) {
+                throw new InvalidArgumentException('Data kwitansi langsung belum lengkap.');
+            }
+
+            // Kwitansi langsung wajib melalui ReceiptService::finalizeDirect yang mencatat pembayaran lebih dulu.
+            throw new InvalidArgumentException('Kwitansi langsung harus difinalkan melalui jalur kwitansi langsung.');
+        }
+
+        if ($rawItems === []) {
+            throw new InvalidArgumentException('Dokumen harus memiliki minimal satu item sebelum difinalkan.');
+        }
+
+        $taxPercent = $this->normalizeDecimal($document->getRawOriginal('tax_percent'));
+
+        try {
+            $totals = $this->calculator->calculate(
+                array_map(static fn (array $item): array => [
+                    'qty' => $item['qty'],
+                    'unit_price' => $item['unit_price'],
+                ], $rawItems),
+                (int) $document->discount,
+                $taxPercent,
+            );
+        } catch (InvalidArgumentException|OverflowException) {
+            throw new InvalidArgumentException('Total dokumen tidak dapat dihitung ulang. Periksa item dan diskon.');
+        }
+
+        if ($totals->total !== (int) $document->total) {
+            throw new InvalidArgumentException('Total dokumen tidak sesuai hasil perhitungan ulang. Perbarui draft lalu coba lagi.');
+        }
+
+        return $totals->total;
     }
 
     private function targetStatus(Document $document, int $total): string

@@ -503,6 +503,12 @@ td, th {
     white-space: pre-wrap;
 }
 
+.receipt-stamp-note {
+    font-size: 7pt;
+    color: #444444;
+    margin-top: 3pt;
+}
+
 .receipt-foot {
     margin-top: 8pt;
 }

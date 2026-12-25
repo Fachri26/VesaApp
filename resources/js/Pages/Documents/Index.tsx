@@ -19,7 +19,7 @@ interface DocumentRow {
     number: string | null;
     display_number: string;
     status: string;
-    client_id: number;
+    client_id: number | null;
     client_name: string | null;
     subject: string | null;
     issued_on: string | null;
@@ -89,8 +89,14 @@ export default function DocumentsIndex() {
         );
     };
 
-    const createHref = filters.tab === 'penawaran' ? '/dokumen/baru?type=penawaran' : '/dokumen/baru?type=invoice';
-    const createLabel = filters.tab === 'penawaran' ? 'Buat penawaran' : 'Buat invoice';
+    const createHref =
+        filters.tab === 'penawaran'
+            ? '/dokumen/baru?type=penawaran'
+            : filters.tab === 'kwitansi'
+              ? '/dokumen/kwitansi/baru'
+              : '/dokumen/baru?type=invoice';
+    const createLabel =
+        filters.tab === 'penawaran' ? 'Buat penawaran' : filters.tab === 'kwitansi' ? 'Buat kwitansi' : 'Buat invoice';
 
     return (
         <AppLayout reviewCount={nav.reviewCount} currentPath="/dokumen" user={auth.user}>
@@ -266,7 +272,13 @@ export default function DocumentsIndex() {
                         ]}
                         rows={documents.data}
                         rowKey={(row) => row.id}
-                        onRowClick={(row) => router.visit(`/dokumen/${row.id}/ubah`)}
+                        onRowClick={(row) =>
+                            router.visit(
+                                row.type === 'receipt'
+                                    ? `/dokumen/kwitansi/${row.id}/ubah`
+                                    : `/dokumen/${row.id}/ubah`,
+                            )
+                        }
                     />
 
                     <Pagination

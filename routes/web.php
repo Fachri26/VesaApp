@@ -16,6 +16,7 @@ use App\Http\Controllers\Web\DocumentUnlockController;
 use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\PaymentController;
+use App\Http\Controllers\Web\ReceiptController;
 use App\Http\Controllers\Web\SettingsController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -67,6 +68,16 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/dokumen', [DocumentController::class, 'index'])->name('documents.index');
     Route::get('/dokumen/baru', [DocumentController::class, 'create'])->name('documents.create');
     Route::post('/dokumen', [DocumentController::class, 'store'])->name('documents.store');
+    Route::get('/dokumen/kwitansi/baru', [ReceiptController::class, 'create'])->name('receipts.create');
+    Route::post('/dokumen/kwitansi', [ReceiptController::class, 'store'])->name('receipts.store');
+    Route::get('/dokumen/kwitansi/{document}/ubah', [ReceiptController::class, 'edit'])->name('receipts.edit');
+    Route::put('/dokumen/kwitansi/{document}', [ReceiptController::class, 'update'])->name('receipts.update');
+    Route::delete('/dokumen/kwitansi/{document}', [ReceiptController::class, 'destroy'])->name('receipts.destroy');
+    Route::post('/dokumen/kwitansi/{document}/finalkan', [ReceiptController::class, 'finalize'])
+        ->name('receipts.finalize');
+    Route::post('/dokumen/{document}/kwitansi-dari-pembayaran', [ReceiptController::class, 'fromPayments'])
+        ->middleware('throttle:payment')
+        ->name('receipts.from-payments');
     Route::get('/dokumen/{document}', [DocumentController::class, 'show'])->name('documents.show');
     Route::get('/dokumen/{document}/ubah', [DocumentController::class, 'edit'])->name('documents.edit');
     Route::put('/dokumen/{document}', [DocumentController::class, 'update'])->name('documents.update');

@@ -24,6 +24,7 @@ use App\Services\Documents\DocumentStateMachine;
 use App\Services\Documents\ItemSuggestionProvider;
 use App\Services\Documents\SnapshotBuilder;
 use App\Services\Payments\PaymentLedger;
+use App\Services\Payments\ReceiptService;
 use App\Services\Settings\SettingsRepository;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -58,6 +59,7 @@ class DocumentController extends Controller
         private readonly SnapshotBuilder $snapshots,
         private readonly PaymentLedger $ledger,
         private readonly DocumentStateMachine $state,
+        private readonly ReceiptService $receipts,
     ) {}
 
     public function index(Request $request): Response
@@ -87,7 +89,7 @@ class DocumentController extends Controller
         ];
 
         $query = Document::query()
-            ->with('client:id,name')
+            ->with(['client:id,name', 'receiptDetail'])
             ->where('type', $type->value)
             ->when($filters['status'] !== 'semua', fn ($builder) => $builder->where('status', $filters['status']))
             ->when($filters['from'] !== '', fn ($builder) => $builder->whereDate('issued_on', '>=', $filters['from']))
@@ -99,7 +101,8 @@ class DocumentController extends Controller
             $query->where(function ($inner) use ($like): void {
                 $inner->whereRaw('number ILIKE ?', [$like])
                     ->orWhereRaw('subject ILIKE ?', [$like])
-                    ->orWhereHas('client', fn ($client) => $client->whereRaw('name ILIKE ?', [$like]));
+                    ->orWhereHas('client', fn ($client) => $client->whereRaw('name ILIKE ?', [$like]))
+                    ->orWhereHas('receiptDetail', fn ($detail) => $detail->whereRaw('payer_name ILIKE ?', [$like]));
             });
         }
 
@@ -122,7 +125,7 @@ class DocumentController extends Controller
             ],
             'counts' => $this->tabCounts(),
             'statusOptions' => $statusOptions,
-            'canCreate' => $tab !== 'kwitansi',
+            'canCreate' => true,
         ]);
     }
 
@@ -131,6 +134,11 @@ class DocumentController extends Controller
         Gate::authorize('create', Document::class);
 
         $requested = (string) $request->query('type', 'invoice');
+
+        if (in_array($requested, ['kwitansi', 'receipt'], true)) {
+            return app(ReceiptController::class)->create();
+        }
+
         $type = match ($requested) {
             'penawaran', 'quote' => DocumentType::Quote->value,
             default => DocumentType::Invoice->value,
@@ -161,6 +169,10 @@ class DocumentController extends Controller
     public function edit(Document $document): Response
     {
         Gate::authorize('update', $document);
+
+        if ($document->type === DocumentType::Receipt) {
+            return app(ReceiptController::class)->edit($document);
+        }
 
         $document = $this->drafts->loadDocument((int) $document->id);
         $type = $document->type?->value ?? (string) $document->type;
@@ -256,7 +268,8 @@ class DocumentController extends Controller
             return back()->withErrors(['document' => $exception->getMessage()]);
         }
 
-        $message = 'Invoice dibatalkan.';
+        $type = $document->type?->value ?? (string) $document->type;
+        $message = $type === DocumentType::Receipt->value ? 'Kwitansi dibatalkan.' : 'Invoice dibatalkan.';
         Inertia::flash('status', $message);
 
         return redirect()
@@ -284,7 +297,7 @@ class DocumentController extends Controller
      */
     private function formProps(?Document $document, string $type): array
     {
-        $includeClientId = $document !== null ? (int) $document->client_id : null;
+        $includeClientId = $document !== null && $document->client_id !== null ? (int) $document->client_id : null;
         $clients = $this->clientOptions($includeClientId);
         $clientIds = array_map(static fn (array $client): int => $client['id'], $clients);
 
@@ -310,6 +323,7 @@ class DocumentController extends Controller
         $isDraft = $status === DocumentStatus::Draft->value;
         $unlocked = $document->unlocked_at !== null;
         $locked = ! $isDraft && ! $unlocked;
+        $isReceipt = $type === DocumentType::Receipt->value;
 
         $summary = $this->drafts->summaryFor($document);
         $rawItems = $this->snapshots->rawItems((int) $document->id);
@@ -327,10 +341,23 @@ class DocumentController extends Controller
             ];
         }
 
-        $payments = $this->paymentRows((int) $document->id, $type, (int) $document->total);
-        $net = $type === DocumentType::Invoice->value ? $this->ledger->net((int) $document->id) : 0;
-        $remaining = max(0, (int) $document->total - $net);
-        $overpaid = max(0, $net - (int) $document->total);
+        $receiptData = $isReceipt
+            ? $this->receiptPaymentRows($document)
+            : ['rows' => [], 'has_reversed' => false];
+        $receiptPayments = $receiptData['rows'];
+        $hasLinked = $receiptPayments !== [];
+        $detail = $isReceipt ? $document->receiptDetail : null;
+
+        $payments = $type === DocumentType::Invoice->value
+            ? $this->paymentRows((int) $document->id, $type, (int) $document->total)
+            : [];
+        $net = match ($type) {
+            DocumentType::Invoice->value => $this->ledger->net((int) $document->id),
+            DocumentType::Receipt->value => (int) $document->total,
+            default => 0,
+        };
+        $remaining = $isReceipt ? 0 : max(0, (int) $document->total - $net);
+        $overpaid = $type === DocumentType::Invoice->value ? max(0, $net - (int) $document->total) : 0;
         $history = $this->versionHistory((int) $document->id);
         $client = $document->client;
         $contact = $document->contact;
@@ -347,21 +374,26 @@ class DocumentController extends Controller
         $canMarkWaiting = $type === DocumentType::Invoice->value
             && $status === DocumentStatus::Terkirim->value
             && ! $unlocked;
-        $canCancel = $type === DocumentType::Invoice->value
-            && ! $isDraft
-            && ! $unlocked
-            && in_array($status, [DocumentStatus::Terkirim->value, DocumentStatus::MenungguCair->value], true)
-            && $net === 0;
+        $canCancel = ! $isDraft && ! $unlocked && (
+            ($type === DocumentType::Invoice->value
+                && in_array($status, [DocumentStatus::Terkirim->value, DocumentStatus::MenungguCair->value], true)
+                && $net === 0)
+            || ($isReceipt && $status === DocumentStatus::Terbit->value)
+        );
 
         if (! $isDraft && ! $unlocked) {
             $canReplace = match ($type) {
                 DocumentType::Invoice->value => $net === 0
                     && in_array($status, [DocumentStatus::Terkirim->value, DocumentStatus::MenungguCair->value], true),
-                DocumentType::Receipt->value => $status === DocumentStatus::Terbit->value,
+                DocumentType::Receipt->value => $status === DocumentStatus::Terbit->value && ! $hasLinked,
                 DocumentType::Quote->value => $status === DocumentStatus::Terkirim->value,
                 default => false,
             };
         }
+
+        $paymentWarning = $receiptData['has_reversed']
+            ? 'Pembayaran yang dirujuk kwitansi ini telah dibalik. Kwitansi tetap berlaku sebagai dokumen historis dan tidak berubah.'
+            : null;
 
         return [
             'document' => [
@@ -402,6 +434,14 @@ class DocumentController extends Controller
                     ? CarbonImmutable::instance($document->unlocked_at)->utc()->format('Y-m-d\TH:i:s\Z')
                     : null,
                 'unlocked_by' => $document->unlocked_by,
+                'receipt_details' => $detail !== null ? [
+                    'payer_name' => $detail->payer_name,
+                    'category' => $detail->category,
+                    'method' => $detail->method,
+                ] : null,
+                'has_linked_payments' => $hasLinked,
+                'has_reversed_payment' => $receiptData['has_reversed'],
+                'payment_warning' => $paymentWarning,
                 'client' => $client !== null ? [
                     'id' => (int) $client->id,
                     'name' => $client->name,
@@ -429,6 +469,10 @@ class DocumentController extends Controller
                 'total' => $summary['total'],
             ],
             'payments' => $payments,
+            'receipt_payments' => $receiptPayments,
+            'receiptable_payments' => $type === DocumentType::Invoice->value
+                ? $this->receipts->receiptablePayments((int) $document->id)
+                : [],
             'payment_summary' => [
                 'net' => $net,
                 'remaining' => $remaining,
@@ -441,6 +485,146 @@ class DocumentController extends Controller
             'download_url' => '/dokumen/'.$document->id.'/pdf',
             'today' => CarbonImmutable::now(DocumentDates::TIMEZONE)->toDateString(),
         ];
+    }
+
+    /**
+     * @return array{rows: list<array<string, mixed>>, has_reversed: bool}
+     */
+    private function receiptPaymentRows(Document $document): array
+    {
+        $linked = DB::table('receipt_payments')
+            ->join('payments', 'payments.id', '=', 'receipt_payments.payment_id')
+            ->leftJoin('documents as invoice', 'invoice.id', '=', 'payments.invoice_id')
+            ->where('receipt_payments.receipt_id', $document->id)
+            ->orderBy('payments.paid_on')
+            ->orderBy('payments.id')
+            ->get([
+                'payments.id',
+                'payments.invoice_id',
+                'payments.paid_on',
+                'payments.amount',
+                'payments.method',
+                'payments.category',
+                'payments.notes',
+                'payments.is_overpayment',
+                'payments.reversal_of_id',
+                'payments.created_at',
+                'invoice.number as invoice_number',
+                'invoice.total as invoice_total',
+            ]);
+
+        if ($linked->isEmpty()) {
+            return ['rows' => [], 'has_reversed' => false];
+        }
+
+        $invoiceId = null;
+        $invoiceTotal = 0;
+
+        foreach ($linked as $row) {
+            if ($row->invoice_id !== null) {
+                $invoiceId = (int) $row->invoice_id;
+                $invoiceTotal = (int) $row->invoice_total;
+                break;
+            }
+        }
+
+        $labels = [];
+
+        if ($invoiceId !== null) {
+            $all = DB::table('payments as p')
+                ->where('p.invoice_id', $invoiceId)
+                ->whereNull('p.reversal_of_id')
+                ->whereNotExists(function ($query): void {
+                    $query->select(DB::raw('1'))
+                        ->from('payments as rev')
+                        ->whereColumn('rev.reversal_of_id', 'p.id');
+                })
+                ->orderBy('p.paid_on')
+                ->orderBy('p.id')
+                ->get(['p.id', 'p.amount', 'p.is_overpayment']);
+
+            $cumulative = 0;
+
+            foreach ($all as $payment) {
+                $amount = (int) $payment->amount;
+
+                if ((bool) $payment->is_overpayment) {
+                    $label = 'Kelebihan bayar';
+                } elseif ($cumulative === 0 && $amount < $invoiceTotal) {
+                    $label = 'DP';
+                    $cumulative += $amount;
+                } else {
+                    $label = 'Pelunasan';
+                    $cumulative += $amount;
+                }
+
+                $labels[(int) $payment->id] = $label;
+            }
+        }
+
+        $ids = $linked->pluck('id')->map(static fn ($id): int => (int) $id)->all();
+        $reversals = DB::table('payments')
+            ->whereIn('reversal_of_id', $ids)
+            ->get(['id', 'reversal_of_id', 'paid_on', 'notes', 'created_at'])
+            ->keyBy('reversal_of_id');
+
+        $rows = [];
+        $hasReversed = false;
+
+        foreach ($linked as $row) {
+            $id = (int) $row->id;
+            $reversal = $reversals->get($id);
+            $isReversal = $row->reversal_of_id !== null;
+            $reversed = ! $isReversal && $reversal !== null;
+
+            if ($reversed) {
+                $hasReversed = true;
+            }
+
+            if ($isReversal) {
+                $label = 'Pembalik';
+            } elseif ($reversed) {
+                $label = 'Dibatalkan';
+            } elseif (isset($labels[$id])) {
+                $label = $labels[$id];
+            } elseif ((bool) $row->is_overpayment) {
+                $label = 'Kelebihan bayar';
+            } else {
+                $label = match ((string) $row->category) {
+                    'servis_langsung' => 'Servis langsung',
+                    'penjualan_langsung' => 'Penjualan langsung',
+                    default => 'Pembayaran',
+                };
+            }
+
+            $rows[] = [
+                'id' => $id,
+                'paid_on' => (string) $row->paid_on,
+                'amount' => (int) $row->amount,
+                'method' => (string) $row->method,
+                'category' => $row->category !== null ? (string) $row->category : null,
+                'notes' => $row->notes !== null ? (string) $row->notes : null,
+                'is_overpayment' => (bool) $row->is_overpayment,
+                'is_reversal' => $isReversal,
+                'reversed' => $reversed,
+                'label' => $label,
+                'invoice_id' => $row->invoice_id !== null ? (int) $row->invoice_id : null,
+                'invoice_number' => $row->invoice_number !== null ? (string) $row->invoice_number : null,
+                'created_at' => $row->created_at !== null
+                    ? CarbonImmutable::parse((string) $row->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                    : null,
+                'reversal' => $reversal !== null ? [
+                    'id' => (int) $reversal->id,
+                    'paid_on' => (string) $reversal->paid_on,
+                    'notes' => $reversal->notes !== null ? (string) $reversal->notes : null,
+                    'created_at' => $reversal->created_at !== null
+                        ? CarbonImmutable::parse((string) $reversal->created_at)->utc()->format('Y-m-d\TH:i:s\Z')
+                        : null,
+                ] : null,
+            ];
+        }
+
+        return ['rows' => $rows, 'has_reversed' => $hasReversed];
     }
 
     private function nextNumberPreview(Document $document): ?string
@@ -657,8 +841,8 @@ class DocumentController extends Controller
             'number' => $document->number,
             'display_number' => $document->number ?? 'Draft',
             'status' => $status,
-            'client_id' => (int) $document->client_id,
-            'client_name' => $document->client?->name,
+            'client_id' => $document->client_id !== null ? (int) $document->client_id : null,
+            'client_name' => $document->client?->name ?? $document->receiptDetail?->payer_name,
             'subject' => $document->subject,
             'issued_on' => $document->issued_on?->toDateString(),
             'due_on' => $document->due_on?->toDateString(),
@@ -697,7 +881,7 @@ class DocumentController extends Controller
             'number' => $document->number,
             'display_number' => $document->number ?? 'Draft',
             'status' => $status,
-            'client_id' => (int) $document->client_id,
+            'client_id' => $document->client_id !== null ? (int) $document->client_id : null,
             'contact_id' => $document->contact_id !== null ? (int) $document->contact_id : null,
             'schedule_id' => $document->schedule_id !== null ? (int) $document->schedule_id : null,
             'source_quote_id' => $document->source_quote_id !== null ? (int) $document->source_quote_id : null,

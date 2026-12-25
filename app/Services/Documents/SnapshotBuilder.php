@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Services\Business\BusinessProfileService;
 use App\Services\Payments\PaymentLedger;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,6 +23,7 @@ class SnapshotBuilder
         private readonly Terbilang $terbilang,
         private readonly BusinessProfileService $profiles,
         private readonly PaymentLedger $ledger,
+        private readonly DocumentDates $dates,
     ) {}
 
     /**
@@ -38,30 +40,50 @@ class SnapshotBuilder
             ->findOrFail($documentId);
 
         $type = $document->type?->value ?? (string) $document->type;
+        $isReceipt = $type === DocumentType::Receipt->value;
         $taxPercent = $this->normalizeDecimal($document->getRawOriginal('tax_percent'));
         $rawItems = $this->rawItems($documentId);
 
-        $totals = $this->calculator->calculate(
-            array_map(static fn (array $item): array => [
-                'qty' => $item['qty'],
-                'unit_price' => $item['unit_price'],
-            ], $rawItems),
-            (int) $document->discount,
-            $taxPercent,
-        );
+        if ($rawItems === []) {
+            if (! $isReceipt) {
+                throw new \InvalidArgumentException('Dokumen harus memiliki minimal satu item.');
+            }
 
-        $items = [];
+            $subtotal = (int) $document->total;
+            $discount = 0;
+            $tax = 0;
+            $total = $subtotal;
+            $lineAmounts = [];
+            $items = [];
+        } else {
+            $totals = $this->calculator->calculate(
+                array_map(static fn (array $item): array => [
+                    'qty' => $item['qty'],
+                    'unit_price' => $item['unit_price'],
+                ], $rawItems),
+                (int) $document->discount,
+                $taxPercent,
+            );
 
-        foreach ($rawItems as $index => $item) {
-            $items[] = [
-                'type' => $item['type'],
-                'description' => $item['description'],
-                'qty' => $item['qty'],
-                'unit' => $item['unit'],
-                'unit_price' => $item['unit_price'],
-                'amount' => $totals->lines[$index]['amount'] ?? 0,
-                'position' => $item['position'],
-            ];
+            $subtotal = $totals->subtotal;
+            $discount = $totals->discount;
+            $tax = $totals->tax;
+            $total = $totals->total;
+            $lineAmounts = $totals->lines;
+
+            $items = [];
+
+            foreach ($rawItems as $index => $item) {
+                $items[] = [
+                    'type' => $item['type'],
+                    'description' => $item['description'],
+                    'qty' => $item['qty'],
+                    'unit' => $item['unit'],
+                    'unit_price' => $item['unit_price'],
+                    'amount' => $lineAmounts[$index]['amount'] ?? 0,
+                    'position' => $item['position'],
+                ];
+            }
         }
 
         $statusValue = $status ?? ($document->status?->value ?? (string) $document->status);
@@ -73,33 +95,19 @@ class SnapshotBuilder
 
         if ($type === DocumentType::Invoice->value) {
             $net = $this->ledger->net($documentId);
-            $payments = $this->invoicePayments($documentId, $totals->total);
-        } elseif ($type === DocumentType::Receipt->value) {
-            $net = $totals->total;
+            $payments = $this->invoicePayments($documentId, $total);
+        } elseif ($isReceipt) {
+            $net = $total;
         }
 
         $remaining = $type === DocumentType::Quote->value
             ? 0
-            : max(0, $totals->total - $net);
+            : max(0, $total - $net);
 
         $receipt = [];
 
-        if ($type === DocumentType::Receipt->value) {
-            $subject = $document->subject !== null && trim($document->subject) !== ''
-                ? trim($document->subject)
-                : null;
-
-            $receipt = [
-                'received_from' => $document->client?->name,
-                'purpose' => $subject,
-                'purpose_lines' => $subject !== null ? [$subject] : [],
-                'detail_lines' => [],
-                'method' => null,
-                'invoice_number' => null,
-                'note' => $document->notes,
-                'amount' => $totals->total,
-                'issued_on' => $document->issued_on?->toDateString(),
-            ];
+        if ($isReceipt) {
+            [$receipt, $payments] = $this->receiptPayload($document, $total);
         }
 
         return [
@@ -112,7 +120,7 @@ class SnapshotBuilder
                 'id' => (int) $document->id,
                 'type' => $type,
                 'number' => $numberValue,
-                'client_id' => (int) $document->client_id,
+                'client_id' => $document->client_id !== null ? (int) $document->client_id : null,
                 'contact_id' => $document->contact_id !== null ? (int) $document->contact_id : null,
                 'schedule_id' => $document->schedule_id !== null ? (int) $document->schedule_id : null,
                 'source_quote_id' => $document->source_quote_id !== null ? (int) $document->source_quote_id : null,
@@ -128,7 +136,7 @@ class SnapshotBuilder
                 'notes' => $document->notes,
                 'discount' => (int) $document->discount,
                 'tax_percent' => $taxPercent,
-                'total' => $totals->total,
+                'total' => $total,
                 'status' => $statusValue,
                 'client' => [
                     'name' => $document->client?->name,
@@ -141,12 +149,12 @@ class SnapshotBuilder
             ],
             'items' => $items,
             'totals' => [
-                'subtotal' => $totals->subtotal,
-                'discount' => $totals->discount,
+                'subtotal' => $subtotal,
+                'discount' => $discount,
                 'tax_percent' => $taxPercent,
-                'tax' => $totals->tax,
-                'total' => $totals->total,
-                'terbilang' => $this->terbilang->toRupiah($totals->total),
+                'tax' => $tax,
+                'total' => $total,
+                'terbilang' => $this->terbilang->toRupiah($total),
             ],
             'profile' => [
                 'name' => $profile->name,
@@ -168,6 +176,207 @@ class SnapshotBuilder
             ],
             'receipt' => $receipt,
         ];
+    }
+
+    /**
+     * Payload bagian kwitansi: penerima, keperluan, metode, rincian pembayaran, dan referensi invoice.
+     *
+     * @return array{0: array<string, mixed>, 1: list<array<string, mixed>>}
+     */
+    private function receiptPayload(Document $document, int $total): array
+    {
+        $detail = DB::table('receipt_details')->where('document_id', $document->id)->first();
+
+        $linked = DB::table('receipt_payments')
+            ->join('payments', 'payments.id', '=', 'receipt_payments.payment_id')
+            ->where('receipt_payments.receipt_id', $document->id)
+            ->orderBy('payments.paid_on')
+            ->orderBy('payments.id')
+            ->get([
+                'payments.id',
+                'payments.invoice_id',
+                'payments.reversal_of_id',
+                'payments.paid_on',
+                'payments.amount',
+                'payments.method',
+                'payments.category',
+                'payments.notes',
+                'payments.is_overpayment',
+            ]);
+
+        $invoiceId = null;
+
+        foreach ($linked as $row) {
+            if ($row->invoice_id !== null) {
+                $invoiceId = (int) $row->invoice_id;
+                break;
+            }
+        }
+
+        $invoice = $invoiceId !== null
+            ? DB::table('documents')->where('id', $invoiceId)->first(['id', 'number', 'total'])
+            : null;
+
+        $invoiceNumber = $invoice !== null && is_string($invoice->number) && trim($invoice->number) !== ''
+            ? (string) $invoice->number
+            : null;
+
+        $method = $this->receiptMethod($detail, $linked);
+
+        $payerName = $detail !== null && is_string($detail->payer_name) && trim($detail->payer_name) !== ''
+            ? trim($detail->payer_name)
+            : null;
+
+        $receivedFrom = $payerName ?? $document->client?->name;
+
+        $subject = $document->subject !== null && trim($document->subject) !== ''
+            ? trim($document->subject)
+            : null;
+
+        $detailLines = [];
+        $payments = [];
+        $cumulative = 0;
+
+        foreach ($linked as $row) {
+            if ($row->reversal_of_id !== null) {
+                continue;
+            }
+
+            $amount = (int) $row->amount;
+            $label = 'Pembayaran';
+
+            if ($invoice !== null) {
+                if ((bool) $row->is_overpayment) {
+                    $label = 'Kelebihan bayar';
+                } elseif ($cumulative === 0 && $amount < (int) $invoice->total) {
+                    $label = 'DP';
+                    $cumulative += $amount;
+                } else {
+                    $label = 'Pelunasan';
+                    $cumulative += $amount;
+                }
+            }
+
+            $paidOn = $this->parseDate($row->paid_on);
+            $methodText = $this->methodLabel($row->method);
+            $parts = [];
+
+            if ($paidOn !== null) {
+                $parts[] = $this->dates->formatTanggalTabel($paidOn);
+            }
+
+            if ($label !== 'Pembayaran') {
+                $parts[] = $label;
+            }
+
+            $parts[] = 'Rp '.number_format($amount, 0, ',', '.');
+
+            if ($methodText !== null) {
+                $parts[] = $methodText;
+            }
+
+            $line = implode(' — ', $parts);
+
+            if ($invoiceNumber !== null) {
+                $line .= ' (Invoice '.$invoiceNumber.')';
+            }
+
+            $detailLines[] = $line;
+
+            $payments[] = [
+                'paid_on' => $paidOn?->toDateString(),
+                'amount' => $amount,
+                'method' => $row->method !== null ? (string) $row->method : null,
+                'kind' => $label === 'DP' ? 'dp' : 'pelunasan',
+                'label' => $label,
+                'notes' => $row->notes !== null ? (string) $row->notes : null,
+            ];
+        }
+
+        $receipt = [
+            'received_from' => $receivedFrom,
+            'payer_name' => $payerName,
+            'category' => $detail?->category,
+            'purpose' => $subject,
+            'purpose_lines' => $subject !== null ? [$subject] : [],
+            'detail_lines' => $detailLines,
+            'method' => $method,
+            'invoice_number' => $invoiceNumber,
+            'note' => $document->notes,
+            'amount' => $total,
+            'issued_on' => $document->issued_on?->toDateString(),
+            'stamp_note' => DocumentLabels::receiptStampNote(),
+            'payment_ids' => $linked
+                ->pluck('id')
+                ->map(static fn ($id): int => (int) $id)
+                ->values()
+                ->all(),
+        ];
+
+        return [$receipt, $payments];
+    }
+
+    /**
+     * @param  Collection<int, object>  $linked
+     */
+    private function receiptMethod(?object $detail, $linked): ?string
+    {
+        $detailMethod = $detail !== null && is_string($detail->method) ? trim($detail->method) : '';
+
+        if ($detailMethod !== '') {
+            return $detailMethod;
+        }
+
+        $methods = $linked
+            ->map(static fn ($row): string => trim((string) $row->method))
+            ->filter(static fn (string $method): bool => $method !== '')
+            ->unique()
+            ->values();
+
+        if ($methods->count() === 1) {
+            return (string) $methods->first();
+        }
+
+        return $methods->count() > 1 ? 'Campuran' : null;
+    }
+
+    private function parseDate(mixed $value): ?CarbonImmutable
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $text = trim((string) $value);
+
+        if ($text === '') {
+            return null;
+        }
+
+        try {
+            return CarbonImmutable::parse($text, DocumentDates::TIMEZONE)->startOfDay();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function methodLabel(mixed $method): ?string
+    {
+        if ($method === null) {
+            return null;
+        }
+
+        $value = trim((string) $method);
+
+        if ($value === '') {
+            return null;
+        }
+
+        return match (strtolower($value)) {
+            'tunai', 'cash' => 'Tunai',
+            'transfer', 'bank' => 'Transfer',
+            'lainnya', 'other' => 'Lainnya',
+            default => ucfirst($value),
+        };
     }
 
     /**

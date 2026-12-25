@@ -122,6 +122,8 @@ class DocumentUnlockService
                 ]);
             }
 
+            $receiptDetail = null;
+
             if ($type === DocumentType::Invoice->value) {
                 if ($status === DocumentStatus::Dibatalkan->value) {
                     throw ValidationException::withMessages([
@@ -137,6 +139,13 @@ class DocumentUnlockService
 
                 $targetStatus = DocumentStatus::Dibatalkan->value;
             } elseif ($type === DocumentType::Receipt->value) {
+                if (DB::table('receipt_payments')->where('receipt_id', $old->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'document' => 'Kwitansi yang merujuk pembayaran tidak dapat diganti dengan dokumen baru. Buka kunci untuk koreksi.',
+                    ]);
+                }
+
+                $receiptDetail = DB::table('receipt_details')->where('document_id', $old->id)->first();
                 $targetStatus = DocumentStatus::Dibatalkan->value;
             } else {
                 $targetStatus = DocumentStatus::Ditolak->value;
@@ -150,10 +159,18 @@ class DocumentUnlockService
 
             $issuedOn = $old->issued_on?->toDateString() ?? now('Asia/Jakarta')->toDateString();
             $isInvoice = $type === DocumentType::Invoice->value;
+            $isDirectReceipt = $type === DocumentType::Receipt->value && $receiptDetail !== null;
+            $items = $rawItems->map(static fn ($item): array => [
+                'type' => (string) $item->type,
+                'description' => (string) $item->description,
+                'qty' => (string) $item->qty,
+                'unit' => $item->unit !== null ? (string) $item->unit : null,
+                'unit_price' => (int) $item->unit_price,
+            ])->all();
 
             $data = [
                 'type' => $type,
-                'client_id' => (int) $old->client_id,
+                'client_id' => $old->client_id !== null ? (int) $old->client_id : null,
                 'contact_id' => $old->contact_id !== null ? (int) $old->contact_id : null,
                 'schedule_id' => $old->schedule_id !== null ? (int) $old->schedule_id : null,
                 'subject' => $old->subject,
@@ -173,14 +190,17 @@ class DocumentUnlockService
                 'warranty' => $old->warranty,
                 'notes' => $old->notes,
                 'discount' => (int) $old->discount,
-                'items' => $rawItems->map(static fn ($item): array => [
-                    'type' => (string) $item->type,
-                    'description' => (string) $item->description,
-                    'qty' => (string) $item->qty,
-                    'unit' => $item->unit !== null ? (string) $item->unit : null,
-                    'unit_price' => (int) $item->unit_price,
-                ])->all(),
+                'items' => $items,
             ];
+
+            if ($isDirectReceipt) {
+                $data['receipt_details'] = [
+                    'payer_name' => $receiptDetail->payer_name,
+                    'category' => $receiptDetail->category,
+                    'method' => $receiptDetail->method,
+                ];
+                $data['amount'] = (int) $old->total;
+            }
 
             $created = $this->drafts->create($data, $actorUser);
 
