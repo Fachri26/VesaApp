@@ -1,0 +1,11 @@
+title = "VesaApp gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Token Telegram palsu yang sengaja dipakai di fixture tes"
+regexes = [
+    '''123456:TEST-TOKEN-NOT-REAL''',
+    '''987654:TEST-TOKEN-NOT-REAL''',
+]

@@ -1,0 +1,17 @@
+{
+  "mcp": {
+    "servers": {
+      "figcraft-app": {
+        "type": "local",
+        "command": [
+          "C:/Program Files/ArtCraft/FigCraft/figcraft-cli.exe",
+          "mcp",
+          "--automation-read-root",
+          "C:/Users/FACHRI/VesaApp",
+          "--automation-write-root",
+          "C:/Users/FACHRI/VesaApp"
+        ]
+      }
+    }
+  }
+}

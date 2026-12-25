@@ -1,0 +1,17 @@
+[Unit]
+Description=VesaApp encrypted daily backup
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=vesa
+Group=vesa
+Environment=VESA_APP_DIR={{APP_DIR}}
+ExecStart=/usr/bin/bash {{APP_DIR}}/deploy/backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/vesa

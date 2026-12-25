@@ -1,0 +1,5 @@
+# VesaApp scheduler. Placeholder {{APP_DIR}} dan {{PHP_VERSION}} diisi provision.sh.
+# Cron memicu setiap menit; Laravel Schedule memakai zona Asia/Jakarta, DB tetap UTC.
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * vesa cd {{APP_DIR}} && /usr/bin/php{{PHP_VERSION}} artisan schedule:run >> /var/log/vesa/scheduler.log 2>&1

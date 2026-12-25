@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Hook commit-msg: pasang dengan `composer hooks:install`.
+set -euo pipefail
+
+MESSAGE_FILE="${1:?Berkas pesan commit wajib diberikan oleh git.}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+exec bash "$SCRIPT_DIR/../ci/check-commit-message.sh" "$MESSAGE_FILE"

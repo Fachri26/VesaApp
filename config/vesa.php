@@ -1,0 +1,35 @@
+<?php
+
+return [
+    'currency' => 'IDR',
+
+    'timezone' => 'Asia/Jakarta',
+
+    'retention' => [
+        'raw_message_days' => 7,
+        'masked_text_days' => 14,
+        'failed_message_max_days' => 30,
+        'parse_results_months' => 12,
+        'unregistered_sender_days' => 30,
+    ],
+
+    'timeouts' => [
+        'message_lease_minutes' => 2,
+        'confirmation_hours' => 12,
+        'webhook_max_body_bytes' => 1_048_576,
+        'queue_retry_delays_seconds' => [10, 30, 90],
+    ],
+
+    'thresholds' => [
+        'message_long' => 3900,
+        'max_questions' => 3,
+        'nominal_confirm_below' => 100_000,
+        'nominal_confirm_above' => 1_000_000,
+    ],
+
+    'health' => [
+        'disk_path' => env('VESA_HEALTH_DISK_PATH', storage_path()),
+        'min_free_bytes' => (int) env('VESA_HEALTH_MIN_FREE_BYTES', 1_073_741_824),
+        'rate_limit_per_minute' => (int) env('VESA_HEALTH_RATE_LIMIT', 60),
+    ],
+];

@@ -1,0 +1,27 @@
+/var/log/vesa/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 vesa vesa
+    sharedscripts
+    postrotate
+        systemctl reload php8.5-fpm >/dev/null 2>&1 || true
+    endscript
+}
+
+/var/log/nginx/vesa.*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 www-data adm
+    sharedscripts
+    postrotate
+        if [ -s /run/nginx.pid ]; then kill -USR1 "$(cat /run/nginx.pid)"; fi
+    endscript
+}
