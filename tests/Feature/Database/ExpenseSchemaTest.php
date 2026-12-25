@@ -62,7 +62,9 @@ class ExpenseSchemaTest extends TestCase
 
     public function test_kode_tidak_memakai_penghitung_dokumen(): void
     {
-        $this->assertFalse(Schema::hasTable('document_counters'));
+        Expense::factory()->create();
+
+        $this->assertSame(0, DB::table('document_counters')->count());
         $this->assertTrue(DB::selectOne("SELECT EXISTS (SELECT 1 FROM pg_class WHERE relname = 'expense_code_seq') AS exists")->exists);
     }
 
