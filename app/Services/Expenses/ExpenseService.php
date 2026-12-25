@@ -2,12 +2,14 @@
 
 namespace App\Services\Expenses;
 
+use App\Enums\EntryType;
 use App\Enums\ExpenseStatus;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\User;
 use App\Services\Audit\AuditLogger;
 use App\Services\Audit\EntryWriter;
+use App\Services\Entries\ReferencedEntryGuard;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -19,6 +21,7 @@ class ExpenseService
     public function __construct(
         private readonly EntryWriter $writer,
         private readonly AuditLogger $audit,
+        private readonly ReferencedEntryGuard $guard,
     ) {}
 
     /**
@@ -111,14 +114,7 @@ class ExpenseService
             throw ValidationException::withMessages(['category_id' => 'Kategori nonaktif tidak dapat dipilih.']);
         }
 
-        $locked = $this->isLockedByDocument($expense);
         $newAmount = (int) $data['amount'];
-
-        if ($locked && $newAmount !== (int) $expense->amount) {
-            throw ValidationException::withMessages([
-                'amount' => 'Nominal pengeluaran yang tertaut dokumen final tidak dapat diubah.',
-            ]);
-        }
 
         $status = (string) $data['status'];
         $spentOn = (string) $data['spent_on'];
@@ -130,6 +126,9 @@ class ExpenseService
             'category_id' => $category->id,
             'client_id' => $this->nullableId($data['client_id'] ?? null),
             'schedule_id' => $this->nullableId($data['schedule_id'] ?? null),
+            'document_item_id' => array_key_exists('document_item_id', $data)
+                ? $this->nullableId($data['document_item_id'])
+                : ($expense->document_item_id !== null ? (int) $expense->document_item_id : null),
             'amount' => $newAmount,
             'spent_on' => $spentOn,
             'item_name' => $this->nullableString($data['item_name'] ?? null),
@@ -139,6 +138,7 @@ class ExpenseService
             'paid_on' => $paidOn,
         ];
 
+        $this->guard->assertLinkedFieldsMutable($expense, $changes);
         $this->assertItemNameForCategory($category, $changes['item_name']);
 
         /** @var Expense $updated */
@@ -155,35 +155,60 @@ class ExpenseService
 
     public function deleteExpense(Expense $expense, User $actor, ?string $reason = null): void
     {
-        $locked = $this->isLockedByDocument($expense);
+        $documents = $this->guard->referencingDocuments(EntryType::Expense, (int) $expense->id);
+        $referenced = $documents !== [];
         $cleanReason = $this->nullableString($reason);
 
-        if ($locked && $cleanReason === null) {
+        if ($referenced && $cleanReason === null) {
             throw ValidationException::withMessages([
                 'reason' => 'Alasan wajib diisi untuk membatalkan pengeluaran yang tertaut dokumen final.',
             ]);
         }
 
-        DB::transaction(function () use ($expense, $actor, $locked, $cleanReason): void {
+        DB::transaction(function () use ($expense, $actor, $referenced, $documents, $cleanReason): void {
             $before = [
                 'code' => $expense->code,
                 'amount' => (int) $expense->amount,
+                'client_id' => $expense->client_id,
+                'schedule_id' => $expense->schedule_id,
                 'document_item_id' => $expense->document_item_id,
             ];
 
+            // Soft delete: tautan schedule_id/document_item_id tetap dipertahankan.
             $expense->delete();
+
+            $changes = [
+                'reason' => $cleanReason,
+                'before' => $before,
+                'deleted_at' => $expense->deleted_at?->toIso8601String(),
+            ];
 
             $this->audit->log(
                 $actor->email,
-                $locked ? 'expense.cancelled' : 'expense.deleted',
-                [
-                    'reason' => $cleanReason,
-                    'before' => $before,
-                    'deleted_at' => $expense->deleted_at?->toIso8601String(),
-                ],
+                $referenced ? 'expense.cancelled' : 'expense.deleted',
+                $changes,
                 'expense',
                 (int) $expense->id,
             );
+
+            if ($referenced) {
+                $numbers = array_values(array_filter(array_map(
+                    static fn (array $document): ?string => $document['number'],
+                    $documents,
+                ), static fn (?string $number): bool => $number !== null && $number !== ''));
+
+                $this->audit->log(
+                    $actor->email,
+                    'entry_cancelled_referenced',
+                    [
+                        'reason' => $cleanReason,
+                        'documents' => $numbers,
+                        'before' => $before,
+                    ],
+                    'expense',
+                    (int) $expense->id,
+                );
+            }
         });
     }
 

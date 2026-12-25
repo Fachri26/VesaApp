@@ -9,6 +9,7 @@ use App\Policies\BusinessProfilePolicy;
 use App\Policies\DocumentPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
+use App\Services\Conflicts\Handlers\K11Handler;
 use App\Services\Conflicts\Handlers\K5Handler;
 use App\Services\Documents\Pdf\DocumentPdfRenderer;
 use App\Services\Documents\Pdf\DompdfRenderer;
@@ -68,6 +69,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Document::class, DocumentPolicy::class);
 
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K5Handler::class));
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K11Handler::class));
 
         RateLimiter::for('telegram-webhook', function (Request $request) {
             return Limit::perMinute((int) config('telegram.webhook.rate_limit_per_minute', 120))

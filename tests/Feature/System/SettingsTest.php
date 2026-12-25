@@ -52,6 +52,8 @@ class SettingsTest extends TestCase
             $expected["conflict.K{$number}"] = 'A';
         }
 
+        $expected['conflict.K11'] = 'A';
+
         $rows = DB::table('settings')->pluck('value', 'key');
 
         $this->assertCount(count($expected), $rows);

@@ -29,6 +29,7 @@ class DocumentDraftService
         private readonly DocumentDates $dates,
         private readonly SettingsRepository $settings,
         private readonly BusinessProfileService $profiles,
+        private readonly DocumentStateMachine $state,
     ) {}
 
     /**
@@ -47,7 +48,7 @@ class DocumentDraftService
             'type' => $type,
             'number' => null,
             'client_id' => (int) $data['client_id'],
-            'contact_id' => (int) $data['contact_id'],
+            'contact_id' => $this->nullableId($data['contact_id'] ?? null),
             'schedule_id' => $this->nullableId($data['schedule_id'] ?? null),
             'source_quote_id' => null,
             'subject' => $this->nullableString($data['subject'] ?? null),
@@ -117,8 +118,11 @@ class DocumentDraftService
                 throw new VersionMismatchException('Dokumen tidak ditemukan.', null, null);
             }
 
-            if ($locked->status !== DocumentStatus::Draft) {
-                throw new DocumentLockedException('Dokumen bukan Draft tidak dapat disunting lewat form draft.');
+            $isDraft = $locked->status === DocumentStatus::Draft;
+            $isUnlocked = ! $isDraft && $locked->unlocked_at !== null;
+
+            if (! $isDraft && ! $isUnlocked) {
+                throw new DocumentLockedException('Dokumen terkunci. Buka kunci terlebih dahulu untuk menyunting.');
             }
 
             $currentVersion = (int) $locked->version;
@@ -129,6 +133,10 @@ class DocumentDraftService
                     $this->snapshot($this->loadDocument((int) $locked->id)),
                     $currentVersion,
                 );
+            }
+
+            if ($isUnlocked) {
+                $this->state->beginEdit((int) $locked->id, $actor->email, 'penyuntingan dokumen terbuka');
             }
 
             $before = $this->snapshot($this->loadDocument((int) $locked->id));
