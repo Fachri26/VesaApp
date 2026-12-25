@@ -185,6 +185,37 @@ class CommandsTest extends TestCase
         $this->assertSame('tombol ini sudah tidak berlaku', $this->answerText($cMessage->id));
     }
 
+    public function test_besok_shows_next_day_and_bantuan_lists_commands_without_ai(): void
+    {
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-24 23:30:00', 'UTC'));
+        $client = $this->client('Bu Contoh');
+        $pipelineCalls = 0;
+        $this->bindPipeline(function () use (&$pipelineCalls): void {
+            $pipelineCalls++;
+        });
+
+        $this->insertSchedule($client, 'J-40', '2026-12-25 18:00:00+00:00', 'terjadwal');
+        $this->insertSchedule($client, 'J-41', '2026-12-25 03:00:00+00:00', 'terjadwal');
+
+        $besok = $this->incoming(['raw_text' => '/besok']);
+        $this->assertTrue(app(MessageProcessor::class)->process($besok->id));
+        $besokText = (string) $this->outboundPayload("cmd:{$besok->update_id}:reply")['text'];
+        $this->assertStringContainsString('26 Desember 2026', $besokText);
+        $this->assertStringContainsString('J-40', $besokText);
+        $this->assertStringNotContainsString('J-41', $besokText);
+
+        $bantuan = $this->incoming(['raw_text' => '/bantuan']);
+        $this->assertTrue(app(MessageProcessor::class)->process($bantuan->id));
+        $bantuanText = (string) $this->outboundPayload("cmd:{$bantuan->update_id}:reply")['text'];
+        $this->assertStringContainsString('/jadwal', $bantuanText);
+        $this->assertStringContainsString('/besok', $bantuanText);
+        $this->assertStringContainsString('batal J-12', $bantuanText);
+
+        $this->assertSame(0, $pipelineCalls);
+        $this->assertSame('selesai', IncomingMessage::query()->findOrFail($besok->id)->status->value);
+        $this->assertSame('selesai', IncomingMessage::query()->findOrFail($bantuan->id)->status->value);
+    }
+
     private function bindPipeline(callable $callback): void
     {
         $this->app->instance(MessagePipeline::class, new class($callback) implements MessagePipeline

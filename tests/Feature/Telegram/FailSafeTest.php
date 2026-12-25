@@ -76,7 +76,7 @@ class FailSafeTest extends TestCase
         $this->assertSame(1, $calls);
         $this->assertSame('selesai', IncomingMessage::query()->findOrFail($short->id)->status->value);
 
-        $long = $this->incoming(['raw_text' => str_repeat('b', 4001)]);
+        $long = $this->incoming(['raw_text' => str_repeat('b', 3901)]);
         $this->assertTrue(app(MessageProcessor::class)->process($long->id));
 
         $this->assertSame(1, $calls);
@@ -115,6 +115,16 @@ class FailSafeTest extends TestCase
         $this->assertTrue(app(MessageProcessor::class)->process($long->id, true));
         $this->assertSame(2, $calls);
         $this->assertSame('selesai', IncomingMessage::query()->findOrFail($long->id)->status->value);
+
+        $boundary = $this->incoming(['raw_text' => str_repeat('c', 4000)]);
+        $this->assertTrue(app(MessageProcessor::class)->process($boundary->id));
+        $this->assertSame(2, $calls);
+        $boundaryRow = DB::table('pending_confirmations')->where('pesan_masuk_id', $boundary->id)->first();
+        $this->assertNotNull($boundaryRow);
+        $this->assertSame(
+            'pesan_panjang',
+            json_decode((string) $boundaryRow->payload, true, 512, JSON_THROW_ON_ERROR)['jenis'],
+        );
     }
 
     public function test_ai_unavailable_after_three_attempts_marks_gagal_and_replies_manual(): void
