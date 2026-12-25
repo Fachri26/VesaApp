@@ -21,7 +21,7 @@ describe('AppLayout', () => {
         postMock.mockReset();
     });
 
-    it('memakai urutan menu PRD dan hanya Beranda yang tertaut', () => {
+    it('memakai urutan menu PRD dan hanya menu yang halamannya tersedia yang tertaut', () => {
         expect(MENU_ITEMS.map((item) => item.label)).toEqual([
             'Beranda',
             'Jadwal',
@@ -48,10 +48,10 @@ describe('AppLayout', () => {
         expect(nav.className).toContain('md:flex');
 
         const links = Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href'));
-        expect(links).toEqual(['/beranda']);
+        expect(links).toEqual(['/beranda', '/klien']);
 
         const disabled = nav.querySelectorAll('[aria-disabled="true"]');
-        expect(disabled).toHaveLength(9);
+        expect(disabled).toHaveLength(8);
 
         const active = screen.getByRole('link', { name: 'Beranda' });
         expect(active).toHaveAttribute('aria-current', 'page');

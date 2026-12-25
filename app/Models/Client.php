@@ -15,7 +15,7 @@ class Client extends Model
     /** @use HasFactory<ClientFactory> */
     use HasFactory;
 
-    public $timestamps = false;
+    public const CREATED_AT = null;
 
     protected $fillable = [
         'type',
@@ -33,6 +33,7 @@ class Client extends Model
             'type' => ClientType::class,
             'default_due_days' => 'integer',
             'archived_at' => 'datetime',
+            'updated_at' => 'datetime',
         ];
     }
 

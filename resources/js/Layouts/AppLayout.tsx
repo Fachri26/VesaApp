@@ -15,7 +15,7 @@ export const MENU_ITEMS: MenuItem[] = [
     { label: 'Jadwal', href: null },
     { label: 'Perlu ditinjau', href: null, badgeKey: 'reviewCount' },
     { label: 'Pengeluaran', href: null },
-    { label: 'Klien', href: null },
+    { label: 'Klien', href: '/klien' },
     { label: 'Dokumen', href: null },
     { label: 'Piutang', href: null },
     { label: 'Rekap kas', href: null },
