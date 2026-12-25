@@ -14,6 +14,11 @@ class HandleInertiaRequests extends Middleware
         return parent::version($request);
     }
 
+    /**
+     * Shared props admin. Hanya kunci whitelist yang boleh dikirim ke browser (INV-11).
+     *
+     * @return array<string, mixed>
+     */
     public function share(Request $request): array
     {
         $user = $request->user();
@@ -21,11 +26,14 @@ class HandleInertiaRequests extends Middleware
         return [
             'auth' => [
                 'user' => $user ? [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'role' => $user->role,
+                    'id' => (int) $user->id,
+                    'name' => (string) $user->name,
+                    'email' => (string) $user->email,
+                    'role' => (string) $user->role,
                 ] : null,
+            ],
+            'nav' => [
+                'reviewCount' => 0,
             ],
         ];
     }

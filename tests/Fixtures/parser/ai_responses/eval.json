@@ -1,0 +1,1264 @@
+{
+    "responses": {
+        "3ceedfb80767516b96dfd2d4030e253e631d2be578cddb3958b6ddb75c459be3": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "Rabu",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": "ashar",
+                        "keterangan": "setelah",
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "4d885a43f6ec80aaa50ee3c0064efb567451f212bac57a4139bd0b024b88e872": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "Rabu",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": "zuhur",
+                        "keterangan": "setelah",
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "54da8b84d5b0c1f6a4edf5d17b3496884f6bf36eb5afff91d8850854599f9280": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Pak Andi"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 3",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis CCTV",
+                    "pekerjaan": "cctv",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "ffb6ef2378ba80080ce0473d4eec7bb6839ef7974efce985edfbc201b4461cf2": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Pak Andi"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "setengah 2",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "pasang CCTV",
+                    "pekerjaan": "cctv",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "17049fba950876ddf49013c10200b12494c2236bd177968c3240cea1ab885d05": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "siang",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis listrik",
+                    "pekerjaan": "listrik_jaringan",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "11ed224e17f7742f1d7477d42be9a31653b4501b28e9cbc2d977a250b51a0005": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "CV Maju"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "pagi",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "cek jaringan",
+                    "pekerjaan": "listrik_jaringan",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "2523cb97eff4a9b0fd2a90034e4d73da7fa1dd8900f2f72b6dd3bf25f3dade6e": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 7",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "e522375de79fac51550ba6a46ee7adcb045281e7631037f3200dfed41fc06677": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Pak Budi"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 8 malam",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "de0c20d0e6713822dc8945718e7a61b5032cd3fa195433a929eaa256535f76b5": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Sari"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "sebelum jam 10",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "ef9f25de124e889c6baba0bea254a860aa0e54608fa75014241c8070715221d7": {
+            "entries": [
+                {
+                    "jenis": "batal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "2b3b26fb9fe371f38fb5af325b47b4d2d2a8169316610e48f45c4f9d4b8b18d0": {
+            "entries": [
+                {
+                    "jenis": "tidak_ada",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "98a959d72f54be94800d4b751061d94d116023a1d2243579d9186121109d3e0a": {
+            "entries": [
+                {
+                    "jenis": "ubah",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "e4f2990105718962b30f11a42335b8c6005606350aadca90de6347adcc032e15": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 3",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "6dbe81f3fba5068dcbba643ceeb7385483f63a5b6e89ba29bfa77be7c160e97c": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Ibu Misterius"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 3",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "3e31685cc76551fd1ead7cbfa95af9f565efa6f4d4a0a63d4f649c7cf4b14089": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Pak Andi"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 10",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "pasang CCTV",
+                    "pekerjaan": "cctv",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "18ff2ae665a959adbddad8700b6a91183da3c2322a7c4427a22a21b1398b2482": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "CV Maju"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 1 siang",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "cek jaringan",
+                    "pekerjaan": "listrik_jaringan",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "d2293a753363537aed475ad946d8441dd916d2f5c0d92fcc0af701282ca3603e": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Sari"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 4 sore",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "3dde7b71ff74ef0e69b4a21eb103c5bd9abe8ac97fe67d6b8b50802430a647f7": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Pak Budi"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 9 pagi",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "cek listrik",
+                    "pekerjaan": "listrik_jaringan",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "dd08eb16191d024f8743c5dbae2c2e6e1f5da9e7ae272539bd8ea2aee6b3d1e7": {
+            "entries": [
+                {
+                    "jenis": "jadwal",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": "jam 11",
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": 0
+                    },
+                    "lokasi": null,
+                    "masalah": "servis laptop",
+                    "pekerjaan": "laptop_komputer",
+                    "nominal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "kategori": null,
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "3c39491bf72ae5d8373237741622f63980c9ceff1b4a3b436d907de4e47fdfd0": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "250rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "sparepart",
+                    "nama_barang": "ram",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "3ef62ce46d93f6836df4a9ae9a1c429606db15b8c20a5732cc828cd5f554de2e": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Pak Andi"
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "1,5jt",
+                        "bubble_index": 0
+                    },
+                    "kategori": "sparepart",
+                    "nama_barang": "keyboard",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "ae39c9b5c2d0c3fa502a75fee861d0d68abbf817963c7df86d6f73ff23da8d15": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "50rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "transport",
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "9eca653283ebd54f3ccdb9167919f42dea32aa51271011c44d163bdc0b681c0d": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "100rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "sparepart",
+                    "nama_barang": "kabel",
+                    "pemasok": "Toko Sinar",
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "b1275f7a91085a1a4d5c42e7993acdd8b9a2b11e55c70d0f0d0642e2ddafd033": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "300rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "alat",
+                    "nama_barang": "obeng",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "54ca579c25da8f4dd79699de54790bb2bb7a6eec6caf904ea6201c7261104098": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "45rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "konsumsi",
+                    "nama_barang": "kopi",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "b765b36916d144b8ecf369da46acee40eb1527a24c0a65e6adaf3b45f517837a": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "75rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "komunikasi",
+                    "nama_barang": "pulsa",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "89d01372613242e92caf89a09dfb1e4682207833d6f821d1f9e224d839a09c50": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "1,2jt",
+                        "bubble_index": 0
+                    },
+                    "kategori": "material",
+                    "nama_barang": "pipa",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "5ab4d8d549808589757566bf073cde5ab820a91e2c9c46870048e7847849c4d4": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": null
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "99.999",
+                        "bubble_index": 0
+                    },
+                    "kategori": "lain-lain",
+                    "nama_barang": null,
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "147123bcef5bb9a1c2dbf4f1d8140feeaa81be5d32569779a9bba97edd31bfa6": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": null,
+                        "bubble_index": null
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "1.5",
+                        "bubble_index": 0
+                    },
+                    "kategori": "sparepart",
+                    "nama_barang": "ram",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        },
+        "73479d0aef865c56db3418c979c4b9e1854fc105afa3b56adfca07c288b5a341": {
+            "entries": [
+                {
+                    "jenis": "pengeluaran",
+                    "klien": {
+                        "placeholder": null,
+                        "nama_mentah": "Bu Contoh"
+                    },
+                    "tanggal": {
+                        "teks": "besok",
+                        "bubble_index": 0
+                    },
+                    "waktu": {
+                        "teks": null,
+                        "penanda_salat": null,
+                        "keterangan": null,
+                        "bubble_index": null
+                    },
+                    "lokasi": null,
+                    "masalah": null,
+                    "pekerjaan": null,
+                    "nominal": {
+                        "teks": "250rb",
+                        "bubble_index": 0
+                    },
+                    "kategori": "sparepart",
+                    "nama_barang": "ram",
+                    "pemasok": null,
+                    "status_bayar": null,
+                    "keyakinan": {
+                        "jenis": 0.95,
+                        "klien": 0,
+                        "tanggal": 0,
+                        "waktu": 0,
+                        "nominal": 0,
+                        "kategori": 0,
+                        "keseluruhan": 0.9
+                    },
+                    "catatan": null
+                }
+            ]
+        }
+    }
+}

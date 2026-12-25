@@ -13,6 +13,7 @@ use App\Support\TelegramMode;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use SergiX44\Nutgram\Nutgram;
 
@@ -58,5 +59,34 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute((int) config('vesa.health.rate_limit_per_minute', 60))
                 ->by($request->ip() ?: 'unknown');
         });
+
+        RateLimiter::for('login', function (Request $request) {
+            return Limit::perMinute((int) config('auth.rate_limits.login_per_minute', 10))
+                ->by('login:'.($request->ip() ?: 'unknown'));
+        });
+
+        RateLimiter::for('oauth-callback', function (Request $request) {
+            return Limit::perMinute((int) config('auth.rate_limits.callback_per_minute', 10))
+                ->by('oauth-callback:'.($request->ip() ?: 'unknown'));
+        });
+
+        foreach (['finalize' => 10, 'export' => 5, 'replay' => 10, 'upload' => 20, 'payment' => 20] as $name => $perMinute) {
+            RateLimiter::for($name, function (Request $request) use ($name, $perMinute) {
+                $actor = $request->user()?->getAuthIdentifier() ?: ($request->ip() ?: 'unknown');
+
+                return Limit::perMinute($perMinute)->by($name.':'.$actor);
+            });
+        }
+
+        RateLimiter::for('portal', function (Request $request) {
+            $token = (string) ($request->route('token') ?? $request->bearerToken() ?? '');
+
+            return Limit::perMinute(30)
+                ->by('portal:'.($request->ip() ?: 'unknown').':'.hash('sha256', $token));
+        });
+
+        if ($this->app->isProduction()) {
+            URL::forceScheme('https');
+        }
     }
 }

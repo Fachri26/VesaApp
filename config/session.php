@@ -47,7 +47,7 @@ return [
     |
     */
 
-    'encrypt' => env('SESSION_ENCRYPT', false),
+    'encrypt' => (bool) env('SESSION_ENCRYPT', env('APP_ENV', 'production') !== 'local'),
 
     /*
     |--------------------------------------------------------------------------
@@ -169,7 +169,17 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE'),
+    'secure' => (bool) env('SESSION_SECURE_COOKIE', env('APP_ENV', 'production') !== 'local'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Admin Session Timeouts
+    |--------------------------------------------------------------------------
+    */
+
+    'admin_idle_minutes' => (int) env('SESSION_ADMIN_IDLE_MINUTES', 30),
+
+    'admin_absolute_hours' => (int) env('SESSION_ADMIN_ABSOLUTE_HOURS', 12),
 
     /*
     |--------------------------------------------------------------------------
