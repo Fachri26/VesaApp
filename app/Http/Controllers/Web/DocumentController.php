@@ -1,0 +1,435 @@
+<?php
+
+namespace App\Http\Controllers\Web;
+
+use App\Enums\DocumentStatus;
+use App\Enums\DocumentType;
+use App\Enums\ItemType;
+use App\Exceptions\Documents\DocumentLockedException;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreDocumentRequest;
+use App\Http\Requests\UpdateDocumentRequest;
+use App\Models\Client;
+use App\Models\Contact;
+use App\Models\Document;
+use App\Models\DocumentItem;
+use App\Models\Schedule;
+use App\Services\Audit\VersionMismatchException;
+use App\Services\Business\BusinessProfileService;
+use App\Services\Documents\DocumentDates;
+use App\Services\Documents\DocumentDraftService;
+use App\Services\Documents\ItemSuggestionProvider;
+use App\Services\Settings\SettingsRepository;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class DocumentController extends Controller
+{
+    private const TAB_TYPES = [
+        'penawaran' => DocumentType::Quote,
+        'invoice' => DocumentType::Invoice,
+        'kwitansi' => DocumentType::Receipt,
+    ];
+
+    private const TYPE_TABS = [
+        'quote' => 'penawaran',
+        'invoice' => 'invoice',
+        'receipt' => 'kwitansi',
+    ];
+
+    private const UNIT_SUGGESTIONS = ['unit', 'titik', 'pasang', 'paket', 'pcs'];
+
+    public function __construct(
+        private readonly DocumentDraftService $drafts,
+        private readonly ItemSuggestionProvider $suggestions,
+        private readonly SettingsRepository $settings,
+        private readonly BusinessProfileService $profiles,
+        private readonly DocumentDates $dates,
+    ) {}
+
+    public function index(Request $request): Response
+    {
+        Gate::authorize('viewAny', Document::class);
+
+        $tab = (string) $request->query('tab', 'invoice');
+
+        if (! array_key_exists($tab, self::TAB_TYPES)) {
+            $tab = 'invoice';
+        }
+
+        $type = self::TAB_TYPES[$tab];
+        $statusOptions = DocumentStatus::forType($type);
+        $status = (string) $request->query('status', 'semua');
+
+        if ($status !== 'semua' && ! in_array($status, $statusOptions, true)) {
+            $status = 'semua';
+        }
+
+        $filters = [
+            'tab' => $tab,
+            'search' => trim((string) $request->query('search', '')),
+            'status' => $status,
+            'from' => $this->dateFilter($request->query('from')),
+            'to' => $this->dateFilter($request->query('to')),
+        ];
+
+        $query = Document::query()
+            ->with('client:id,name')
+            ->where('type', $type->value)
+            ->when($filters['status'] !== 'semua', fn ($builder) => $builder->where('status', $filters['status']))
+            ->when($filters['from'] !== '', fn ($builder) => $builder->whereDate('issued_on', '>=', $filters['from']))
+            ->when($filters['to'] !== '', fn ($builder) => $builder->whereDate('issued_on', '<=', $filters['to']));
+
+        if ($filters['search'] !== '') {
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $filters['search']).'%';
+
+            $query->where(function ($inner) use ($like): void {
+                $inner->whereRaw('number ILIKE ?', [$like])
+                    ->orWhereRaw('subject ILIKE ?', [$like])
+                    ->orWhereHas('client', fn ($client) => $client->whereRaw('name ILIKE ?', [$like]));
+            });
+        }
+
+        $paginator = $query
+            ->orderByDesc('issued_on')
+            ->orderByDesc('id')
+            ->paginate(15)
+            ->withQueryString();
+
+        return Inertia::render('Documents/Index', [
+            'filters' => $filters,
+            'documents' => [
+                'data' => collect($paginator->items())
+                    ->map(fn (Document $document): array => $this->summary($document))
+                    ->all(),
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+            'counts' => $this->tabCounts(),
+            'statusOptions' => $statusOptions,
+            'canCreate' => $tab !== 'kwitansi',
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        Gate::authorize('create', Document::class);
+
+        $requested = (string) $request->query('type', 'invoice');
+        $type = match ($requested) {
+            'penawaran', 'quote' => DocumentType::Quote->value,
+            default => DocumentType::Invoice->value,
+        };
+
+        return Inertia::render('Documents/Form', $this->formProps(null, $type));
+    }
+
+    public function store(StoreDocumentRequest $request): RedirectResponse
+    {
+        $document = $this->drafts->create($request->validated(), $request->user());
+        $label = $document->type === DocumentType::Quote ? 'penawaran' : 'invoice';
+
+        return redirect()
+            ->route('documents.edit', $document)
+            ->with('status', "Draft {$label} berhasil disimpan.");
+    }
+
+    public function edit(Document $document): Response
+    {
+        Gate::authorize('update', $document);
+
+        $document = $this->drafts->loadDocument((int) $document->id);
+        $type = $document->type?->value ?? (string) $document->type;
+
+        return Inertia::render('Documents/Form', $this->formProps($document, $type));
+    }
+
+    public function update(UpdateDocumentRequest $request, Document $document): RedirectResponse
+    {
+        try {
+            $updated = $this->drafts->update($document, $request->validated(), $request->user());
+        } catch (VersionMismatchException $exception) {
+            return back()
+                ->withErrors(['version' => 'Dokumen sudah berubah. Muat ulang halaman lalu coba lagi.'])
+                ->with('latest', $exception->latestData())
+                ->setStatusCode(409);
+        } catch (DocumentLockedException $exception) {
+            return back()->withErrors(['document' => $exception->getMessage()]);
+        }
+
+        return redirect()
+            ->route('documents.edit', $updated)
+            ->with('status', 'Draft berhasil diperbarui.');
+    }
+
+    public function destroy(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('delete', $document);
+
+        $type = $document->type?->value ?? (string) $document->type;
+
+        try {
+            $this->drafts->deleteDraft($document, $request->user());
+        } catch (DocumentLockedException $exception) {
+            return back()->withErrors(['document' => $exception->getMessage()]);
+        }
+
+        return redirect()
+            ->route('documents.index', ['tab' => self::TYPE_TABS[$type] ?? 'invoice'])
+            ->with('status', 'Draft dokumen dihapus.');
+    }
+
+    public function convertQuote(Request $request, Document $document): RedirectResponse
+    {
+        Gate::authorize('convertQuote', $document);
+
+        try {
+            $invoice = $this->drafts->convertQuoteToInvoice($document, $request->user());
+        } catch (DocumentLockedException $exception) {
+            return back()->withErrors(['document' => $exception->getMessage()]);
+        }
+
+        return redirect()
+            ->route('documents.edit', $invoice)
+            ->with('status', 'Penawaran berhasil dijadikan invoice draft.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formProps(?Document $document, string $type): array
+    {
+        $includeClientId = $document !== null ? (int) $document->client_id : null;
+        $clients = $this->clientOptions($includeClientId);
+        $clientIds = array_map(static fn (array $client): int => $client['id'], $clients);
+
+        return [
+            'document' => $document !== null ? $this->documentProps($document) : null,
+            'type' => $type,
+            'clients' => $clients,
+            'schedules' => $this->scheduleOptions($clientIds),
+            'defaults' => $this->formDefaults(),
+            'itemTypes' => $this->itemTypeOptions(),
+            'unitSuggestions' => self::UNIT_SUGGESTIONS,
+            'itemSuggestions' => $this->suggestions->descriptions(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function summary(Document $document): array
+    {
+        $status = $document->status?->value ?? (string) $document->status;
+        $type = $document->type?->value ?? (string) $document->type;
+
+        return [
+            'id' => (int) $document->id,
+            'type' => $type,
+            'number' => $document->number,
+            'display_number' => $document->number ?? 'Draft',
+            'status' => $status,
+            'client_id' => (int) $document->client_id,
+            'client_name' => $document->client?->name,
+            'subject' => $document->subject,
+            'issued_on' => $document->issued_on?->toDateString(),
+            'due_on' => $document->due_on?->toDateString(),
+            'total' => (int) $document->total,
+            'version' => (int) $document->version,
+            'locked' => $status !== DocumentStatus::Draft->value,
+            'can_convert' => $type === DocumentType::Quote->value
+                && ! in_array($status, [DocumentStatus::Ditolak->value, DocumentStatus::Kedaluwarsa->value], true),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function documentProps(Document $document): array
+    {
+        $status = $document->status?->value ?? (string) $document->status;
+        $type = $document->type?->value ?? (string) $document->type;
+
+        $items = $document->items
+            ->map(fn (DocumentItem $item): array => [
+                'id' => (int) $item->id,
+                'type' => $item->type?->value ?? (string) $item->type,
+                'description' => $item->description,
+                'qty' => $this->qtyString($item),
+                'unit' => $item->unit,
+                'unit_price' => (int) $item->unit_price,
+                'position' => (int) $item->position,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'id' => (int) $document->id,
+            'type' => $type,
+            'number' => $document->number,
+            'display_number' => $document->number ?? 'Draft',
+            'status' => $status,
+            'client_id' => (int) $document->client_id,
+            'contact_id' => $document->contact_id !== null ? (int) $document->contact_id : null,
+            'schedule_id' => $document->schedule_id !== null ? (int) $document->schedule_id : null,
+            'source_quote_id' => $document->source_quote_id !== null ? (int) $document->source_quote_id : null,
+            'subject' => $document->subject,
+            'job_location' => $document->job_location,
+            'issued_on' => $document->issued_on?->toDateString(),
+            'due_on' => $document->due_on?->toDateString(),
+            'work_completed_on' => $document->work_completed_on?->toDateString(),
+            'valid_until' => $document->valid_until?->toDateString(),
+            'estimated_days' => $document->estimated_days,
+            'payment_terms' => $document->payment_terms,
+            'warranty' => $document->warranty,
+            'notes' => $document->notes,
+            'discount' => (int) $document->discount,
+            'total' => (int) $document->total,
+            'version' => (int) $document->version,
+            'locked' => $status !== DocumentStatus::Draft->value,
+            'can_convert' => $type === DocumentType::Quote->value
+                && ! in_array($status, [DocumentStatus::Ditolak->value, DocumentStatus::Kedaluwarsa->value], true),
+            'items' => $items,
+            'totals' => $this->drafts->summaryFor($document),
+        ];
+    }
+
+    /**
+     * @return list<array{id: int, name: string, address: string|null, default_due_days: int|null, is_active: bool, contacts: list<array{id: int, name: string}>}>
+     */
+    private function clientOptions(?int $includeClientId = null): array
+    {
+        $clients = Client::query()
+            ->with('contacts')
+            ->where(function ($query) use ($includeClientId): void {
+                $query->where(function ($active): void {
+                    $active->whereNull('archived_at')->whereNull('merged_into_id');
+                });
+
+                if ($includeClientId !== null) {
+                    $query->orWhere('id', $includeClientId);
+                }
+            })
+            ->orderBy('name')
+            ->get();
+
+        return $clients->map(fn (Client $client): array => [
+            'id' => (int) $client->id,
+            'name' => $client->name,
+            'address' => $client->address,
+            'default_due_days' => $client->default_due_days,
+            'is_active' => $client->archived_at === null && $client->merged_into_id === null,
+            'contacts' => $client->contacts
+                ->map(fn (Contact $contact): array => [
+                    'id' => (int) $contact->id,
+                    'name' => $contact->name,
+                ])
+                ->values()
+                ->all(),
+        ])->all();
+    }
+
+    /**
+     * @param  list<int>  $clientIds
+     * @return list<array{id: int, client_id: int, code: string, starts_at: string|null, status: string, location: string|null, completed_on: string|null}>
+     */
+    private function scheduleOptions(array $clientIds): array
+    {
+        if ($clientIds === []) {
+            return [];
+        }
+
+        return Schedule::query()
+            ->whereNull('deleted_at')
+            ->whereIn('client_id', $clientIds)
+            ->orderByDesc('starts_at')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (Schedule $schedule): array => [
+                'id' => (int) $schedule->id,
+                'client_id' => (int) $schedule->client_id,
+                'code' => $schedule->code,
+                'starts_at' => $schedule->starts_at?->toIso8601String(),
+                'status' => $schedule->status?->value ?? (string) $schedule->status,
+                'location' => $schedule->location,
+                'completed_on' => $schedule->completed_on?->toDateString(),
+            ])
+            ->all();
+    }
+
+    /**
+     * @return array{issued_on: string, due_days: int, valid_days: int, notes: string|null, payment_terms: string|null, warranty: string|null}
+     */
+    private function formDefaults(): array
+    {
+        $profile = $this->profiles->profile();
+
+        return [
+            'issued_on' => $this->dates->issuedOn()->toDateString(),
+            'due_days' => (int) $this->settings->get('invoice.due_days'),
+            'valid_days' => 14,
+            'notes' => $profile->default_payment_terms,
+            'payment_terms' => $profile->default_payment_terms,
+            'warranty' => $profile->default_warranty,
+        ];
+    }
+
+    /**
+     * @return list<array{value: string, label: string}>
+     */
+    private function itemTypeOptions(): array
+    {
+        $labels = [
+            ItemType::Jasa->value => 'Jasa',
+            ItemType::Sparepart->value => 'Sparepart',
+            ItemType::Paket->value => 'Paket',
+            ItemType::Material->value => 'Material',
+        ];
+
+        return array_map(
+            static fn (string $value): array => ['value' => $value, 'label' => $labels[$value]],
+            ItemType::values(),
+        );
+    }
+
+    /**
+     * @return array{penawaran: int, invoice: int, kwitansi: int}
+     */
+    private function tabCounts(): array
+    {
+        $counts = Document::query()
+            ->selectRaw('type, COUNT(*) AS total')
+            ->groupBy('type')
+            ->pluck('total', 'type');
+
+        return [
+            'penawaran' => (int) ($counts['quote'] ?? 0),
+            'invoice' => (int) ($counts['invoice'] ?? 0),
+            'kwitansi' => (int) ($counts['receipt'] ?? 0),
+        ];
+    }
+
+    private function qtyString(DocumentItem $item): string
+    {
+        $raw = $item->getRawOriginal('qty');
+        $text = is_string($raw) ? trim($raw) : (string) $raw;
+
+        if (str_contains($text, '.')) {
+            $text = rtrim(rtrim($text, '0'), '.');
+        }
+
+        return $text === '' ? '0' : $text;
+    }
+
+    private function dateFilter(mixed $value): string
+    {
+        $text = trim((string) $value);
+
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/', $text) === 1 ? $text : '';
+    }
+}
