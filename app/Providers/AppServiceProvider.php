@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Telegram\TelegramBotFactory;
 use App\Services\Messaging\Telegram\TelegramChannel;
+use App\Services\Telegram\Pipeline\MessagePipeline;
+use App\Services\Telegram\Pipeline\NullMessagePipeline;
 use App\Support\TelegramMode;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -25,6 +27,8 @@ class AppServiceProvider extends ServiceProvider
             $app->make(Nutgram::class),
             (string) config('services.telegram.bot_token'),
         ));
+
+        $this->app->bind(MessagePipeline::class, NullMessagePipeline::class);
     }
 
     /**

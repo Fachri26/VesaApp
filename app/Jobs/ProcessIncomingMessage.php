@@ -2,17 +2,13 @@
 
 namespace App\Jobs;
 
+use App\Services\Telegram\MessageProcessor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 
-/**
- * Kerangka job pemrosesan satu baris pesan_masuk.
- *
- * Orkestrasi lease, parsing, penyimpanan, dan outbox diimplementasikan di T-013.
- */
 class ProcessIncomingMessage implements ShouldQueue
 {
     use Dispatchable;
@@ -20,12 +16,14 @@ class ProcessIncomingMessage implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
+    public int $tries = 1;
+
     public function __construct(
         public readonly int $messageId,
     ) {}
 
-    public function handle(): void
+    public function handle(MessageProcessor $processor): void
     {
-        //
+        $processor->process($this->messageId);
     }
 }

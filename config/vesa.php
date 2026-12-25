@@ -18,6 +18,14 @@ return [
         'confirmation_hours' => 12,
         'webhook_max_body_bytes' => 1_048_576,
         'queue_retry_delays_seconds' => [10, 30, 90],
+        'outbound_lease_minutes' => 2,
+    ],
+
+    'queue' => [
+        'max_attempts' => 3,
+        'retry_delays_seconds' => [30, 120],
+        'outbox_max_attempts' => 3,
+        'outbox_retry_delays_seconds' => [30, 120],
     ],
 
     'thresholds' => [
@@ -25,6 +33,21 @@ return [
         'max_questions' => 3,
         'nominal_confirm_below' => 100_000,
         'nominal_confirm_above' => 1_000_000,
+    ],
+
+    'parser' => [
+        'abbreviations' => [
+            'k' => 'ke',
+            'dg' => 'dengan',
+            'd' => 'di',
+            'yg' => 'yang',
+            'utk' => 'untuk',
+            'blm' => 'belum',
+            'sdh' => 'sudah',
+            'tgl' => 'tanggal',
+            'buat' => 'untuk',
+        ],
+        'ambiguous_abbreviations' => ['d', 'k'],
     ],
 
     'health' => [
