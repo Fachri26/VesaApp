@@ -21,6 +21,7 @@ class Expense extends Model
         'category_id',
         'client_id',
         'schedule_id',
+        'parse_result_id',
         'document_item_id',
         'amount',
         'spent_on',
@@ -39,6 +40,7 @@ class Expense extends Model
             'category_id' => 'integer',
             'client_id' => 'integer',
             'schedule_id' => 'integer',
+            'parse_result_id' => 'integer',
             'document_item_id' => 'integer',
             'amount' => 'integer',
             'spent_on' => 'date',
@@ -65,7 +67,7 @@ class Expense extends Model
 
             $expense->status = $status;
 
-            if ($status === ExpenseStatus::BelumDibayar) {
+            if (in_array($status, [ExpenseStatus::BelumDibayar, ExpenseStatus::MenungguKonfirmasi], true)) {
                 $expense->paid_on = null;
             } elseif ($expense->paid_on === null) {
                 $expense->paid_on = $expense->spent_on;
@@ -86,6 +88,11 @@ class Expense extends Model
     public function schedule(): BelongsTo
     {
         return $this->belongsTo(Schedule::class);
+    }
+
+    public function parseResult(): BelongsTo
+    {
+        return $this->belongsTo(ParseResult::class);
     }
 
     public function documentItem(): BelongsTo

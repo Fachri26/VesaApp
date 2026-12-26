@@ -98,6 +98,85 @@ class ExpenseSchemaTest extends TestCase
         $this->assertSame(2, Expense::query()->count());
     }
 
+    public function test_status_menunggu_konfirmasi_wajib_paid_on_null(): void
+    {
+        $category = ExpenseCategory::factory()->create();
+
+        $this->assertQueryFails(fn () => $this->rawInsertExpense($category->id, '1000', 'menunggu_konfirmasi', '2026-12-24'));
+
+        $this->rawInsertExpense($category->id, '1000', 'menunggu_konfirmasi', null);
+
+        $model = Expense::factory()->create([
+            'spent_on' => '2026-12-24',
+            'paid_on' => '2026-12-24',
+            'status' => ExpenseStatus::MenungguKonfirmasi,
+        ]);
+
+        $this->assertSame(ExpenseStatus::MenungguKonfirmasi, $model->fresh()->status);
+        $this->assertNull($model->fresh()->paid_on);
+    }
+
+    public function test_parse_result_id_unik_parsial_dan_null_boleh_berulang(): void
+    {
+        $category = ExpenseCategory::factory()->create();
+        $client = Client::factory()->create();
+        $schedule = Schedule::factory()->create(['client_id' => $client->id]);
+        $first = DB::table('pesan_masuk')->insertGetId([
+            'update_id' => 981001,
+            'update_type' => 'message',
+            'update_kind' => 'text',
+            'telegram_id' => 1001,
+            'chat_id' => 1001,
+            'raw_text' => 'beli ram',
+            'status' => 'menunggu',
+            'attempts' => 0,
+            'available_at' => now('UTC'),
+            'received_at' => now('UTC'),
+        ]);
+        $second = DB::table('pesan_masuk')->insertGetId([
+            'update_id' => 981002,
+            'update_type' => 'message',
+            'update_kind' => 'text',
+            'telegram_id' => 1001,
+            'chat_id' => 1001,
+            'raw_text' => 'beli ram lagi',
+            'status' => 'menunggu',
+            'attempts' => 0,
+            'available_at' => now('UTC'),
+            'received_at' => now('UTC'),
+        ]);
+        $parseResult = (int) DB::table('parse_results')->insertGetId([
+            'message_id' => $first,
+            'result' => json_encode(['entries' => []]),
+            'confidence' => 0.9,
+            'created_at' => now('UTC'),
+        ]);
+
+        $this->assertTrue(Schema::hasColumn('expenses', 'parse_result_id'));
+
+        $one = Expense::factory()->create([
+            'category_id' => $category->id,
+            'client_id' => $client->id,
+            'schedule_id' => $schedule->id,
+            'parse_result_id' => $parseResult,
+        ]);
+        $this->assertSame($parseResult, $one->fresh()->parse_result_id);
+
+        $this->assertQueryFails(fn () => Expense::factory()->create([
+            'category_id' => $category->id,
+            'parse_result_id' => $parseResult,
+        ]));
+
+        $two = Expense::factory()->create(['category_id' => $category->id, 'parse_result_id' => null]);
+        $three = Expense::factory()->create(['category_id' => $category->id, 'parse_result_id' => null]);
+
+        $this->assertNull($two->fresh()->parse_result_id);
+        $this->assertNull($three->fresh()->parse_result_id);
+
+        DB::table('parse_results')->where('id', $parseResult)->delete();
+        $this->assertNull($one->fresh()->parse_result_id);
+    }
+
     public function test_default_aplikasi_sudah_dibayar_dengan_paid_on_sama_dengan_spent_on(): void
     {
         $paid = Expense::factory()->create([
@@ -189,7 +268,10 @@ class ExpenseSchemaTest extends TestCase
 
     public function test_enum_dan_model_relations(): void
     {
-        $this->assertSame(['sudah_dibayar', 'belum_dibayar'], array_map(fn (ExpenseStatus $s) => $s->value, ExpenseStatus::cases()));
+        $this->assertSame(
+            ['sudah_dibayar', 'belum_dibayar', 'menunggu_konfirmasi'],
+            array_map(fn (ExpenseStatus $s) => $s->value, ExpenseStatus::cases()),
+        );
 
         $expense = Expense::factory()->create();
 

@@ -1,0 +1,329 @@
+<?php
+
+namespace App\Services\Telegram\Pipeline;
+
+use App\Models\ExpenseCategory;
+use App\Models\IncomingMessage;
+use App\Services\Bot\ExpenseReplyFormatter;
+use App\Services\Bot\ScheduleReplyFormatter;
+use App\Services\Expenses\ExpenseDraft;
+use App\Services\Expenses\ExpenseWriter;
+use App\Services\Messaging\Outbox;
+use App\Services\Parser\Ai\AiInvalidOutputException;
+use App\Services\Parser\Ai\AiParser;
+use App\Services\Parser\Ai\AiParseRequest;
+use App\Services\Parser\Decision\Decision;
+use App\Services\Parser\Decision\DecisionEngine;
+use App\Services\Parser\Decision\EntryDraft;
+use App\Services\Parser\Decision\ParsedEntry;
+use App\Services\Parser\Decision\Question;
+use App\Services\Parser\Header\ConversationHeaderParser;
+use App\Services\Parser\Header\HeaderContext;
+use App\Services\Parser\Header\HeaderParseException;
+use App\Services\Parser\Text\MaskContext;
+use App\Services\Parser\Text\Masker;
+use App\Services\Parser\Time\ConversationContext;
+use App\Services\Schedules\ScheduleConflictException;
+use App\Services\Schedules\ScheduleWriter;
+use App\Services\Settings\Settings;
+use App\Services\Telegram\ConfirmationService;
+use App\Services\Telegram\Processing\PermanentProcessingException;
+use App\Support\Wib;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use InvalidArgumentException;
+
+final class EntryMessagePipeline implements MessagePipeline
+{
+    public function __construct(
+        private readonly ConversationHeaderParser $headers,
+        private readonly Masker $masker,
+        private readonly AiParser $ai,
+        private readonly DecisionEngine $engine,
+        private readonly Outbox $outbox,
+        private readonly ScheduleWriter $schedules,
+        private readonly ScheduleReplyFormatter $scheduleReplies,
+        private readonly ExpenseWriter $expenses,
+        private readonly ExpenseReplyFormatter $expenseReplies,
+        private readonly ConfirmationService $confirmations,
+    ) {}
+
+    public function process(IncomingMessage $message): void
+    {
+        $rawText = (string) ($message->raw_text ?? '');
+
+        if (trim($rawText) === '') {
+            return;
+        }
+
+        $receivedAt = $message->received_at !== null
+            ? CarbonImmutable::instance($message->received_at)->setTimezone('UTC')
+            : CarbonImmutable::now('UTC');
+
+        $technicians = array_values(array_filter(
+            array_map('strval', (array) Settings::get('parser.technician_names')),
+            static fn (string $name): bool => trim($name) !== '',
+        ));
+
+        try {
+            $conversation = $this->headers->parse($rawText, new HeaderContext($receivedAt, $technicians));
+        } catch (HeaderParseException $exception) {
+            throw new PermanentProcessingException('header_tidak_valid', $exception);
+        }
+
+        $clients = DB::table('clients')
+            ->whereNull('archived_at')
+            ->whereNull('merged_into_id')
+            ->get(['id', 'name', 'address']);
+
+        $knownClients = [];
+        $addresses = [];
+
+        foreach ($clients as $client) {
+            $knownClients[(int) $client->id] = (string) $client->name;
+
+            if (is_string($client->address) && trim($client->address) !== '') {
+                $addresses[] = trim($client->address);
+            }
+        }
+
+        $maskContext = new MaskContext(
+            $knownClients,
+            array_values(array_unique($addresses)),
+            $technicians,
+        );
+        $masked = $this->masker->maskForAi($conversation, $maskContext);
+        $clientPlaceholders = array_values(array_filter(
+            array_keys($masked->placeholders),
+            static fn (string $token): bool => str_starts_with($token, 'KLIEN-'),
+        ));
+        $categories = $this->activeAiCategories();
+
+        try {
+            $result = $this->ai->parse(new AiParseRequest(
+                $masked,
+                Wib::fromUtc($receivedAt)->startOfDay(),
+                $clientPlaceholders,
+                $categories,
+            ));
+        } catch (AiInvalidOutputException $exception) {
+            throw new PermanentProcessingException('invalid_output', $exception);
+        }
+
+        $restored = $this->masker->restore($result->toArray(), $maskContext);
+        $restoreAmbiguities = is_array($restored['_restore_ambiguities'] ?? null)
+            ? array_values(array_filter($restored['_restore_ambiguities'], 'is_string'))
+            : [];
+        $entries = is_array($restored['entries'] ?? null)
+            ? array_values(array_filter($restored['entries'], 'is_array'))
+            : [];
+        $ambiguities = array_values(array_unique(array_merge(
+            $masked->ambiguities,
+            $conversation->ambiguities,
+            $restoreAmbiguities,
+        )));
+        $parsed = new ParsedEntry(
+            $entries,
+            $masked->placeholders,
+            $ambiguities,
+            null,
+            $result->exceedsMaxEntries,
+        );
+        $context = ConversationContext::fromConversation($conversation, $receivedAt);
+        $decision = $this->engine->decide($parsed, $context);
+        $parseResultId = $this->storeParseResult($message, $result->entries, $masked->auditText, $result->confidence);
+
+        $this->applyDecision($message, $decision, $parseResultId);
+    }
+
+    private function applyDecision(IncomingMessage $message, Decision $decision, int $parseResultId): void
+    {
+        if ($decision->outcome === Decision::OUTCOME_SIMPAN_LANGSUNG) {
+            $this->saveDirect($message, $decision, $parseResultId);
+
+            return;
+        }
+
+        if ($decision->outcome === Decision::OUTCOME_TANYA) {
+            $this->confirmations->open(
+                (int) $message->telegram_id,
+                (int) ($message->chat_id ?? $message->telegram_id),
+                (int) $message->id,
+                $parseResultId,
+                $decision,
+            );
+
+            return;
+        }
+
+        if ($decision->outcome === Decision::OUTCOME_BELUM_SEPAKAT) {
+            $draft = is_array($decision->entryDraft) ? $decision->entryDraft : null;
+
+            if ($draft !== null
+                && ($draft['jenis'] ?? null) === 'jadwal'
+                && is_numeric($draft['client_id'] ?? null)
+                && (int) $draft['client_id'] > 0) {
+                $this->saveDirect($message, new Decision(Decision::OUTCOME_SIMPAN_LANGSUNG, $draft, [], []), $parseResultId, 'belum_sepakat');
+
+                return;
+            }
+
+            $this->reply($message, [
+                'text' => $decision->message ?? 'Percakapan belum sepakat; tidak ada entri yang disimpan.',
+                'buttons' => [],
+            ]);
+
+            return;
+        }
+
+        if ($decision->outcome === Decision::OUTCOME_TIDAK_ADA) {
+            $this->reply($message, [
+                'text' => $decision->message ?? 'tidak ada jadwal atau pengeluaran yang terdeteksi',
+                'buttons' => [],
+            ]);
+        }
+    }
+
+    private function saveDirect(
+        IncomingMessage $message,
+        Decision $decision,
+        int $parseResultId,
+        ?string $forcedStatus = null,
+    ): void {
+        $draft = is_array($decision->entryDraft) ? $decision->entryDraft : [];
+        $jenis = $draft['jenis'] ?? null;
+        $actor = (string) $message->telegram_id;
+
+        if ($jenis === 'pengeluaran') {
+            $status = $forcedStatus ?? (($draft['payment_status'] ?? null) === 'belum' ? 'belum_dibayar' : 'sudah_dibayar');
+
+            try {
+                $expense = $this->expenses->createFromBot(
+                    ExpenseDraft::fromArray($draft),
+                    $status,
+                    'bot',
+                    $parseResultId,
+                    $actor,
+                );
+            } catch (InvalidArgumentException $exception) {
+                throw new PermanentProcessingException('pengeluaran_tidak_valid', $exception);
+            }
+
+            $this->reply($message, $this->expenseReplies->format($expense));
+
+            return;
+        }
+
+        if ($jenis !== 'jadwal') {
+            return;
+        }
+
+        $status = $forcedStatus ?? (is_string($draft['status'] ?? null) ? $draft['status'] : 'terjadwal');
+
+        try {
+            $schedule = $this->schedules->createFromBot(
+                EntryDraft::fromArray($draft),
+                $status,
+                'bot',
+                $parseResultId,
+                $actor,
+            );
+        } catch (ScheduleConflictException $exception) {
+            $question = new Question(
+                'jadwal',
+                $exception->getMessage().' Jadwal belum disimpan.',
+                [
+                    ['text' => 'Ya, simpan', 'callback_data' => 'c:0:ya'],
+                    ['text' => 'Batal', 'callback_data' => 'c:0:batal'],
+                ],
+                2,
+            );
+
+            $this->confirmations->open(
+                (int) $message->telegram_id,
+                (int) ($message->chat_id ?? $message->telegram_id),
+                (int) $message->id,
+                $parseResultId,
+                new Decision(Decision::OUTCOME_TANYA, $draft, [$question], ['bentrok']),
+            );
+
+            return;
+        } catch (InvalidArgumentException $exception) {
+            throw new PermanentProcessingException('jadwal_tidak_valid', $exception);
+        }
+
+        $this->reply($message, $this->scheduleReplies->format($schedule));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $entries
+     */
+    private function storeParseResult(
+        IncomingMessage $message,
+        array $entries,
+        string $maskedText,
+        float $confidence,
+    ): int {
+        return (int) DB::table('parse_results')->insertGetId([
+            'message_id' => $message->id,
+            'result' => json_encode(
+                ['entries' => $entries],
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
+            ),
+            'masked_text' => $maskedText,
+            'confidence' => max(0.0, min(1.0, $confidence)),
+            'created_at' => CarbonImmutable::now('UTC'),
+        ]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function activeAiCategories(): array
+    {
+        $allowed = array_values(array_map(
+            static fn (mixed $value): string => (string) $value,
+            (array) config('ai.schema.kategori', []),
+        ));
+        $active = ExpenseCategory::query()
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->pluck('name');
+        $result = [];
+
+        foreach ($active as $name) {
+            $normalized = mb_strtolower(trim((string) $name));
+            $aiName = $normalized === 'material instalasi' ? 'material' : $normalized;
+
+            if (in_array($aiName, $allowed, true)) {
+                $result[] = $aiName;
+            }
+        }
+
+        $result = array_values(array_unique($result));
+
+        return $result === [] ? $allowed : $result;
+    }
+
+    /**
+     * @param  array{text: string, buttons?: list<list<array{text: string, callback_data: string}>>}  $reply
+     */
+    private function reply(IncomingMessage $message, array $reply): void
+    {
+        $buttons = is_array($reply['buttons'] ?? null) ? $reply['buttons'] : [];
+        $kind = $buttons !== [] ? 'tombol' : 'teks';
+        $payload = ['text' => (string) $reply['text']];
+
+        if ($buttons !== []) {
+            $payload['buttons'] = $buttons;
+        }
+
+        $this->outbox->enqueue(
+            "entry:{$message->update_id}:reply",
+            (int) ($message->chat_id ?? $message->telegram_id),
+            $kind,
+            $payload,
+            (int) $message->telegram_id,
+        );
+    }
+}

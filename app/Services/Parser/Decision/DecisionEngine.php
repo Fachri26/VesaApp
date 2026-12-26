@@ -217,7 +217,12 @@ final class DecisionEngine
         $ref = AiClientRef::fromArray($rawClient);
         $match = $this->matcher->match($ref, new MatchContext($entry->placeholderNames, $entry->phone));
 
-        $this->applyClientMatch($match, $ref, $reasons, $questions);
+        $hasClientRef = trim((string) ($rawClient['placeholder'] ?? '')) !== ''
+            || trim((string) ($rawClient['nama_mentah'] ?? '')) !== '';
+
+        if ($hasClientRef) {
+            $this->applyClientMatch($match, $ref, $reasons, $questions);
+        }
 
         $nominalText = trim((string) (($data['nominal']['teks'] ?? null) ?? ''));
         $amount = null;
