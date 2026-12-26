@@ -17,6 +17,7 @@ use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\PaymentController;
 use App\Http\Controllers\Web\ReceiptController;
+use App\Http\Controllers\Web\ScheduleController;
 use App\Http\Controllers\Web\SettingsController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -54,6 +55,14 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/klien/{client}/gabung', [ClientMergeController::class, 'preview'])->name('clients.merge.preview');
     Route::post('/klien/{client}/gabung', [ClientMergeController::class, 'store'])->name('clients.merge.store');
     Route::post('/klien/{client}/gabung/tandai', [ClientMergeController::class, 'mark'])->name('clients.merge.mark');
+
+    Route::get('/jadwal', [ScheduleController::class, 'index'])->name('schedules.index');
+    Route::get('/jadwal/baru', [ScheduleController::class, 'create'])->name('schedules.create');
+    Route::post('/jadwal', [ScheduleController::class, 'store'])->name('schedules.store');
+    Route::get('/jadwal/{schedule}/ubah', [ScheduleController::class, 'edit'])->name('schedules.edit');
+    Route::put('/jadwal/{schedule}', [ScheduleController::class, 'update'])->name('schedules.update');
+    Route::post('/jadwal/{schedule}/selesai', [ScheduleController::class, 'complete'])->name('schedules.complete');
+    Route::post('/jadwal/{schedule}/batalkan', [ScheduleController::class, 'cancel'])->name('schedules.cancel');
 
     Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::get('/pengeluaran/baru', [ExpenseController::class, 'create'])->name('expenses.create');
