@@ -3,11 +3,13 @@
 namespace App\Services\Telegram;
 
 use App\Enums\ConfirmationState;
+use App\Exceptions\Conflicts\ConflictAlreadyResolvedException;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\IncomingMessage;
 use App\Models\PendingConfirmation;
 use App\Services\Bot\ExpenseReplyFormatter;
 use App\Services\Bot\ScheduleReplyFormatter;
+use App\Services\Conflicts\ConflictCaseService;
 use App\Services\Expenses\ExpenseDraft;
 use App\Services\Expenses\ExpenseWriter;
 use App\Services\Messaging\Outbox;
@@ -57,6 +59,7 @@ final class ConfirmationService
         private readonly Outbox $outbox,
         private readonly ExpenseWriter $expenses,
         private readonly ExpenseReplyFormatter $expenseReplies,
+        private readonly ConflictCaseService $conflicts,
     ) {}
 
     public function open(
@@ -100,6 +103,77 @@ final class ConfirmationService
                 'tombol',
                 [
                     'text' => $text,
+                    'buttons' => $buttons,
+                ],
+                $telegramId,
+            );
+
+            return PendingConfirmation::query()->findOrFail($id);
+        });
+    }
+
+    public function openDuplicatePasteQuestion(
+        int $telegramId,
+        int $chatId,
+        int $pesanMasukId,
+        int $conflictCaseId,
+        ?string $entryCode,
+    ): PendingConfirmation {
+        return DB::transaction(function () use ($telegramId, $chatId, $pesanMasukId, $conflictCaseId, $entryCode): PendingConfirmation {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $this->supersede($telegramId);
+
+            $now = CarbonImmutable::now('UTC');
+            $expireHours = max(1, (int) Settings::get('confirm.expire_hours'));
+            $id = (int) DB::table('pending_confirmations')->insertGetId([
+                'telegram_id' => $telegramId,
+                'chat_id' => $chatId,
+                'bot_message_id' => 0,
+                'pesan_masuk_id' => $pesanMasukId,
+                'parse_result_id' => null,
+                'payload' => '{}',
+                'state' => ConfirmationState::Menunggu->value,
+                'expires_at' => $now->addHours($expireHours),
+                'created_at' => $now,
+                'closed_at' => null,
+            ]);
+
+            $code = is_string($entryCode) && trim($entryCode) !== '' ? trim($entryCode) : null;
+            $text = $code !== null
+                ? "Pesan ini sudah tercatat sebagai {$code}. Apa yang ingin dilakukan?"
+                : 'Pesan ini sudah tercatat. Apa yang ingin dilakukan?';
+            $buttons = [
+                [
+                    ['text' => 'Abaikan', 'callback_data' => "c:{$id}:pilih:a"],
+                    ['text' => 'Proses ulang', 'callback_data' => "c:{$id}:pilih:b"],
+                ],
+            ];
+            $payload = [
+                'jenis' => 'k7_duplikat',
+                'conflict_case_id' => $conflictCaseId,
+                'entry_code' => $code,
+                'questions' => [
+                    [
+                        'field' => 'k7',
+                        'text' => $text,
+                        'buttons' => array_merge(...$buttons),
+                        'priority' => 1,
+                    ],
+                ],
+                'reminded' => false,
+                'round' => 1,
+            ];
+
+            DB::table('pending_confirmations')
+                ->where('id', $id)
+                ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+            $this->outbox->enqueue(
+                "confirm:{$id}:question",
+                $chatId,
+                'tombol',
+                [
+                    'text' => $text."\n\n".self::NOTICE,
                     'buttons' => $buttons,
                 ],
                 $telegramId,
@@ -189,6 +263,42 @@ final class ConfirmationService
 
             if ($action === 'ubah') {
                 return self::RESULT_EDIT;
+            }
+
+            if (isset($payload['conflict_case_id'])
+                && $action === 'pilih'
+                && in_array($option, ['a', 'b'], true)) {
+                $conflictOption = strtoupper((string) $option);
+
+                try {
+                    $this->conflicts->resolve(
+                        (int) $payload['conflict_case_id'],
+                        $conflictOption,
+                        (string) $message->telegram_id,
+                    );
+                } catch (ConflictAlreadyResolvedException) {
+                    return self::RESULT_STALE;
+                } catch (\InvalidArgumentException) {
+                    return self::RESULT_UNSUPPORTED;
+                }
+
+                $effectiveMessageId = (int) $row->bot_message_id > 0
+                    ? (int) $row->bot_message_id
+                    : (int) ($message->message_id ?? 0);
+                $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+                $code = $payload['entry_code'] ?? null;
+                $text = $conflictOption === 'A'
+                    ? (is_string($code) && trim($code) !== '' ? "Sudah tercatat sebagai {$code}" : 'Sudah tercatat')
+                    : 'Proses ulang belum tersedia.';
+                $row->bot_message_id = $effectiveMessageId;
+                $this->enqueueEditSummary(
+                    $row,
+                    ['reply' => ['text' => $text, 'buttons' => []]],
+                    self::RESULT_APPROVED,
+                    $effectiveMessageId,
+                );
+
+                return self::RESULT_ANSWERED;
             }
 
             if ($action === 'pilih') {

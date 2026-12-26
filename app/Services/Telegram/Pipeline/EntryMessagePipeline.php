@@ -2,10 +2,15 @@
 
 namespace App\Services\Telegram\Pipeline;
 
+use App\Enums\ConflictKind;
+use App\Enums\EntryType;
 use App\Models\ExpenseCategory;
 use App\Models\IncomingMessage;
 use App\Services\Bot\ExpenseReplyFormatter;
 use App\Services\Bot\ScheduleReplyFormatter;
+use App\Services\Conflicts\ConflictCaseService;
+use App\Services\Conflicts\Detection\DuplicatePasteDetector;
+use App\Services\Conflicts\Detection\DuplicatePasteMatch;
 use App\Services\Expenses\ExpenseDraft;
 use App\Services\Expenses\ExpenseWriter;
 use App\Services\Messaging\Outbox;
@@ -46,6 +51,8 @@ final class EntryMessagePipeline implements MessagePipeline
         private readonly ExpenseWriter $expenses,
         private readonly ExpenseReplyFormatter $expenseReplies,
         private readonly ConfirmationService $confirmations,
+        private readonly DuplicatePasteDetector $duplicates,
+        private readonly ConflictCaseService $conflicts,
     ) {}
 
     public function process(IncomingMessage $message): void
@@ -53,6 +60,10 @@ final class EntryMessagePipeline implements MessagePipeline
         $rawText = (string) ($message->raw_text ?? '');
 
         if (trim($rawText) === '') {
+            return;
+        }
+
+        if ($this->handleDuplicatePaste($message)) {
             return;
         }
 
@@ -134,6 +145,82 @@ final class EntryMessagePipeline implements MessagePipeline
         $parseResultId = $this->storeParseResult($message, $result->entries, $masked->auditText, $result->confidence);
 
         $this->applyDecision($message, $decision, $parseResultId);
+    }
+
+    private function handleDuplicatePaste(IncomingMessage $message): bool
+    {
+        $match = $this->duplicates->detect($message);
+
+        if (! $match instanceof DuplicatePasteMatch) {
+            return false;
+        }
+
+        $option = strtoupper((string) Settings::get('conflict.K7'));
+
+        if (! in_array($option, ['A', 'B', 'C'], true)) {
+            $option = 'A';
+        }
+
+        $hasEntry = $match->entryType !== null && $match->entryId !== null;
+        $entryType = $hasEntry ? $match->entryType : EntryType::Message->value;
+        $entryId = $hasEntry ? $match->entryId : $match->messageId;
+        $proposed = [
+            'duplicate_message_id' => $match->messageId,
+            'duplicate_update_id' => $match->updateId,
+            'entry_type' => $match->entryType,
+            'entry_id' => $match->entryId,
+            'entry_code' => $match->entryCode,
+            'option' => $option,
+        ];
+        $actor = (string) $message->telegram_id;
+        $code = $match->entryCode !== null && trim($match->entryCode) !== ''
+            ? trim($match->entryCode)
+            : null;
+
+        if ($option === 'C') {
+            $case = $this->conflicts->open(
+                ConflictKind::K7,
+                $entryType,
+                $entryId,
+                $proposed,
+                null,
+                $actor,
+            );
+
+            $this->confirmations->openDuplicatePasteQuestion(
+                (int) $message->telegram_id,
+                (int) ($message->chat_id ?? $message->telegram_id),
+                (int) $message->id,
+                (int) $case->id,
+                $code,
+            );
+
+            return true;
+        }
+
+        $case = $this->conflicts->open(
+            ConflictKind::K7,
+            $entryType,
+            $entryId,
+            $proposed,
+            null,
+            $actor,
+        );
+
+        if ($option === 'B') {
+            $text = $code !== null
+                ? "Sudah tercatat sebagai {$code}. Proses ulang sebagai versi baru belum tersedia."
+                : 'Sudah tercatat. Proses ulang sebagai versi baru belum tersedia.';
+            $this->reply($message, ['text' => $text, 'buttons' => []]);
+
+            return true;
+        }
+
+        $this->conflicts->resolve((int) $case->id, 'A', 'system');
+        $text = $code !== null ? "Sudah tercatat sebagai {$code}" : 'Sudah tercatat';
+        $this->reply($message, ['text' => $text, 'buttons' => []]);
+
+        return true;
     }
 
     private function applyDecision(IncomingMessage $message, Decision $decision, int $parseResultId): void

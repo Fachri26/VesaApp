@@ -56,6 +56,7 @@ class ConflictCaseService
                 'entry_id' => $entryId,
                 'chosen_option' => null,
                 'resolved_by' => null,
+                'resolved_by_telegram_id' => null,
                 'parse_result_id' => $parseResultId,
                 'proposed' => $proposed,
                 'created_at' => now('UTC'),
@@ -87,8 +88,9 @@ class ConflictCaseService
     ): ConflictCase {
         $actorName = $actor instanceof User ? (string) $actor->email : $actor;
         $actorId = $actor instanceof User ? (int) $actor->id : null;
+        $actorTelegramId = $actor instanceof User ? null : $this->telegramIdFromActor($actor);
 
-        return DB::transaction(function () use ($caseId, $option, $actorName, $actorId, $note): ConflictCase {
+        return DB::transaction(function () use ($caseId, $option, $actorName, $actorId, $actorTelegramId, $note): ConflictCase {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
 
             /** @var ConflictCase|null $case */
@@ -123,6 +125,7 @@ class ConflictCaseService
             $resolvedAt = now('UTC');
             $case->chosen_option = $option;
             $case->resolved_by = $actorId;
+            $case->resolved_by_telegram_id = $actorTelegramId;
             $case->resolved_at = $resolvedAt;
             $case->save();
 
@@ -212,5 +215,18 @@ class ConflictCaseService
         $enum = ConflictKind::tryFrom($kind);
 
         return $enum !== null && $enum->hasOptions();
+    }
+
+    private function telegramIdFromActor(string $actor): ?int
+    {
+        $trimmed = trim($actor);
+
+        if ($trimmed === '' || preg_match('/^\d+$/', $trimmed) !== 1) {
+            return null;
+        }
+
+        $value = (int) $trimmed;
+
+        return $value > 0 ? $value : null;
     }
 }
