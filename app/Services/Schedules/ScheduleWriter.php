@@ -27,6 +27,7 @@ final class ScheduleWriter
     public function __construct(
         private readonly EntryWriter $entries,
         private readonly EntryCodeGenerator $codes,
+        private readonly ConflictDetector $detector,
     ) {}
 
     public function createFromBot(
@@ -35,6 +36,7 @@ final class ScheduleWriter
         string $source,
         ?int $parseResultId,
         ?string $actor = null,
+        bool $confirmOverlap = false,
     ): Schedule {
         if (! in_array($status, self::ALLOWED_STATUSES, true)) {
             throw new InvalidArgumentException("Status jadwal bot tidak dikenal: {$status}.");
@@ -42,7 +44,7 @@ final class ScheduleWriter
 
         $data = $draft->toArray();
 
-        return DB::transaction(function () use ($data, $status, $source, $parseResultId, $actor): Schedule {
+        return DB::transaction(function () use ($data, $status, $source, $parseResultId, $actor, $confirmOverlap): Schedule {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
 
             if ($parseResultId !== null) {
@@ -133,6 +135,22 @@ final class ScheduleWriter
                 'version' => 1,
                 'reminder_enabled' => ! in_array($status, ['menunggu_konfirmasi', 'belum_sepakat'], true),
             ]);
+
+            $conflictMode = (string) Settings::get('conflict.K4');
+
+            // Entri sistem (kedaluwarsa/dipindahkan) tetap disimpan sebagai menunggu_konfirmasi
+            // agar tidak hilang; K4 B/C hanya menahan konfirmasi bot yang interaktif.
+            if ($source === 'bot' && ! $confirmOverlap && in_array($conflictMode, ['B', 'C'], true)) {
+                $interval = $this->detector->intervalFor($schedule);
+
+                if ($interval !== null) {
+                    $conflicts = $this->detector->conflictsForInterval($interval);
+
+                    if ($conflicts->isNotEmpty()) {
+                        throw new ScheduleConflictException($conflicts, $conflictMode);
+                    }
+                }
+            }
 
             $created = $this->entries->create($schedule, $resolvedActor, $source, $parseResultId);
 

@@ -10,6 +10,7 @@ use App\Services\Bot\ScheduleReplyFormatter;
 use App\Services\Messaging\Outbox;
 use App\Services\Parser\Decision\Decision;
 use App\Services\Parser\Decision\EntryDraft;
+use App\Services\Schedules\ScheduleConflictException;
 use App\Services\Schedules\ScheduleWriter;
 use App\Services\Settings\Settings;
 use Carbon\CarbonImmutable;
@@ -172,6 +173,8 @@ final class ConfirmationService
                     $this->approvalStatus($payload),
                     'bot',
                     $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
+                    (int) $row->chat_id,
+                    (int) $row->pesan_masuk_id,
                 );
                 $row->bot_message_id = $effectiveMessageId;
                 $this->enqueueEditSummary($row, $materialized, self::RESULT_APPROVED, $effectiveMessageId);
@@ -308,6 +311,8 @@ final class ConfirmationService
                 $this->approvalStatus($payload),
                 'bot',
                 $locked->parse_result_id !== null ? (int) $locked->parse_result_id : null,
+                (int) $locked->chat_id,
+                (int) $locked->pesan_masuk_id,
             );
             $locked->bot_message_id = $effectiveMessageId;
             $this->enqueueEditSummary($locked, $materialized, self::RESULT_APPROVED, $effectiveMessageId);
@@ -547,6 +552,8 @@ final class ConfirmationService
         string $status,
         string $source,
         ?int $parseResultId,
+        ?int $chatId = null,
+        ?int $pesanMasukId = null,
     ): ?array {
         $entry = $payload['entry'] ?? null;
 
@@ -565,19 +572,92 @@ final class ConfirmationService
         }
 
         $actor = $source === 'bot' ? (string) $telegramId : 'system';
-        $schedule = $this->schedules->createFromBot(
-            EntryDraft::fromArray($entry),
-            $status,
-            $source,
-            $parseResultId,
-            $actor,
-        );
+
+        try {
+            $schedule = $this->schedules->createFromBot(
+                EntryDraft::fromArray($entry),
+                $status,
+                $source,
+                $parseResultId,
+                $actor,
+                (bool) ($payload['conflict_confirmed'] ?? false),
+            );
+        } catch (ScheduleConflictException $exception) {
+            $text = $exception->getMessage().' Jadwal belum disimpan.';
+            $buttons = [];
+
+            if ($source === 'bot' && $chatId !== null && $pesanMasukId !== null) {
+                $confirmationId = $this->openConflictConfirmation(
+                    $payload,
+                    $telegramId,
+                    $chatId,
+                    $pesanMasukId,
+                    $parseResultId,
+                );
+
+                if ($confirmationId !== null) {
+                    $confirmLabel = $exception->mode === 'C' ? 'Tetap simpan' : 'Pertahankan jadwal baru';
+                    $text = $exception->getMessage().' Jadwal belum disimpan.';
+                    $buttons = [
+                        [
+                            ['text' => $confirmLabel, 'callback_data' => "c:{$confirmationId}:ya"],
+                            ['text' => 'Batalkan', 'callback_data' => "c:{$confirmationId}:batal"],
+                        ],
+                    ];
+                }
+            }
+
+            return [
+                'jenis' => 'jadwal',
+                'schedule' => null,
+                'reply' => [
+                    'text' => $text,
+                    'buttons' => $buttons,
+                ],
+            ];
+        }
 
         return [
             'jenis' => 'jadwal',
             'schedule' => $schedule,
             'reply' => $this->replies->format($schedule),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function openConflictConfirmation(
+        array $payload,
+        int $telegramId,
+        int $chatId,
+        int $pesanMasukId,
+        ?int $parseResultId,
+    ): ?int {
+        $now = CarbonImmutable::now('UTC');
+        $expireHours = max(1, (int) Settings::get('confirm.expire_hours'));
+        $nextPayload = $payload;
+        $nextPayload['conflict_confirmed'] = true;
+        unset($nextPayload['questions'], $nextPayload['answers']);
+
+        $id = (int) DB::table('pending_confirmations')->insertGetId([
+            'telegram_id' => $telegramId,
+            'chat_id' => $chatId,
+            'bot_message_id' => 0,
+            'pesan_masuk_id' => $pesanMasukId,
+            'parse_result_id' => $parseResultId,
+            'payload' => '{}',
+            'state' => ConfirmationState::Menunggu->value,
+            'expires_at' => $now->addHours($expireHours),
+            'created_at' => $now,
+            'closed_at' => null,
+        ]);
+
+        DB::table('pending_confirmations')
+            ->where('id', $id)
+            ->update(['payload' => json_encode($nextPayload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+        return $id;
     }
 
     private function closeRow(object $row, ConfirmationState $state, CarbonImmutable $now, ?int $botMessageId = null): void

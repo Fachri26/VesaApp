@@ -3,10 +3,15 @@
 namespace App\Services\Bot;
 
 use App\Models\Schedule;
+use App\Services\Schedules\ConflictDetector;
 use App\Support\Wib;
 
 final class ScheduleReplyFormatter
 {
+    public function __construct(
+        private readonly ConflictDetector $detector = new ConflictDetector,
+    ) {}
+
     private const HARI = [
         0 => 'Minggu',
         1 => 'Senin',
@@ -62,8 +67,15 @@ final class ScheduleReplyFormatter
             default => 'Jadwal tersimpan',
         };
 
+        $text = "{$prefix}: {$tanggal}, {$waktu}, klien {$clientName}, kode {$schedule->code}.";
+        $warning = $this->conflictWarning($schedule);
+
+        if ($warning !== null) {
+            $text .= "\nPeringatan: {$warning}";
+        }
+
         return [
-            'text' => "{$prefix}: {$tanggal}, {$waktu}, klien {$clientName}, kode {$schedule->code}.",
+            'text' => $text,
             'buttons' => [
                 [
                     $this->button('Batal', $schedule, 'batal'),
@@ -72,6 +84,23 @@ final class ScheduleReplyFormatter
                 ],
             ],
         ];
+    }
+
+    private function conflictWarning(Schedule $schedule): ?string
+    {
+        $conflicts = $this->detector->conflictsFor($schedule);
+
+        if ($conflicts->isEmpty()) {
+            return null;
+        }
+
+        $labels = $conflicts->map(static function (Schedule $conflict): string {
+            $name = (string) ($conflict->client?->name ?? 'Klien');
+
+            return "{$conflict->code} ({$name})";
+        })->implode(', ');
+
+        return "jadwal bentrok dengan {$labels}.";
     }
 
     private function timeLabel(Schedule $schedule): string
