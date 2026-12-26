@@ -4,19 +4,24 @@ namespace App\Services\Telegram\Pipeline;
 
 use App\Enums\ConflictKind;
 use App\Enums\EntryType;
+use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\IncomingMessage;
+use App\Models\Schedule;
 use App\Services\Bot\ExpenseReplyFormatter;
 use App\Services\Bot\ScheduleReplyFormatter;
 use App\Services\Conflicts\ConflictCaseService;
+use App\Services\Conflicts\ConflictOption;
 use App\Services\Conflicts\Detection\DuplicatePasteDetector;
 use App\Services\Conflicts\Detection\DuplicatePasteMatch;
+use App\Services\Conflicts\Detection\SimilarityDetector as K1SimilarityDetector;
 use App\Services\Expenses\ExpenseDraft;
 use App\Services\Expenses\ExpenseWriter;
 use App\Services\Messaging\Outbox;
 use App\Services\Parser\Ai\AiInvalidOutputException;
 use App\Services\Parser\Ai\AiParser;
 use App\Services\Parser\Ai\AiParseRequest;
+use App\Services\Parser\Decision\ConflictDetection;
 use App\Services\Parser\Decision\Decision;
 use App\Services\Parser\Decision\DecisionEngine;
 use App\Services\Parser\Decision\EntryDraft;
@@ -53,6 +58,7 @@ final class EntryMessagePipeline implements MessagePipeline
         private readonly ConfirmationService $confirmations,
         private readonly DuplicatePasteDetector $duplicates,
         private readonly ConflictCaseService $conflicts,
+        private readonly K1SimilarityDetector $similarity,
     ) {}
 
     public function process(IncomingMessage $message): void
@@ -140,7 +146,12 @@ final class EntryMessagePipeline implements MessagePipeline
             null,
             $result->exceedsMaxEntries,
         );
-        $context = ConversationContext::fromConversation($conversation, $receivedAt);
+        $context = ConversationContext::fromConversation(
+            $conversation,
+            $receivedAt,
+            $this->similarity,
+            is_string($message->content_hash) ? $message->content_hash : null,
+        );
         $decision = $this->engine->decide($parsed, $context);
         $parseResultId = $this->storeParseResult($message, $result->entries, $masked->auditText, $result->confidence);
 
@@ -231,6 +242,20 @@ final class EntryMessagePipeline implements MessagePipeline
             return;
         }
 
+        if ($decision->outcome === Decision::OUTCOME_TANYA && $decision->kind === ConflictKind::K1->value
+            && $decision->conflict instanceof ConflictDetection) {
+            $this->handleK1($message, $decision, $parseResultId);
+
+            return;
+        }
+
+        if ($decision->outcome === Decision::OUTCOME_TANYA && $decision->kind === ConflictKind::K2->value
+            && $decision->conflict instanceof ConflictDetection) {
+            $this->handleK2($message, $decision, $parseResultId);
+
+            return;
+        }
+
         if ($decision->outcome === Decision::OUTCOME_TANYA) {
             $this->confirmations->open(
                 (int) $message->telegram_id,
@@ -269,6 +294,163 @@ final class EntryMessagePipeline implements MessagePipeline
                 'buttons' => [],
             ]);
         }
+    }
+
+    private function handleK1(IncomingMessage $message, Decision $decision, int $parseResultId): void
+    {
+        $conflict = $decision->conflict;
+        $draft = is_array($decision->entryDraft) ? $decision->entryDraft : [];
+        $entryType = $conflict?->entryType ?? (($draft['jenis'] ?? null) === 'pengeluaran'
+            ? EntryType::Expense->value
+            : EntryType::Schedule->value);
+        $candidateId = (int) ($conflict?->candidateId ?? 0);
+        $proposed = $conflict !== null ? $conflict->proposed : [];
+        $proposed['new'] = $draft;
+        $proposed['jenis'] = $proposed['jenis'] ?? ($draft['jenis'] ?? null);
+        $proposed['entry_type'] = $proposed['entry_type'] ?? $entryType;
+        $proposed['candidate_id'] = $proposed['candidate_id'] ?? $candidateId;
+        $telegramId = (int) $message->telegram_id;
+        $chatId = (int) ($message->chat_id ?? $message->telegram_id);
+        $actor = (string) $telegramId;
+        $option = strtoupper((string) Settings::get('conflict.K1'));
+
+        if (! in_array($option, ['A', 'B', 'C'], true)) {
+            $option = 'A';
+        }
+
+        if ($option === 'A') {
+            $case = $this->conflicts->open(
+                ConflictKind::K1,
+                $entryType,
+                $candidateId > 0 ? $candidateId : null,
+                $proposed,
+                $parseResultId,
+                $actor,
+            );
+            $code = is_string($proposed['candidate_code'] ?? null) ? $proposed['candidate_code'] : null;
+            $this->confirmations->openK1Question(
+                $telegramId,
+                $chatId,
+                (int) $message->id,
+                (int) $case->id,
+                $draft,
+                $code,
+                $parseResultId,
+            );
+
+            return;
+        }
+
+        if ($option === 'B') {
+            $case = $this->conflicts->open(
+                ConflictKind::K1,
+                $entryType,
+                $candidateId > 0 ? $candidateId : null,
+                $proposed,
+                $parseResultId,
+                $actor,
+            );
+            $resolved = $this->conflicts->resolve((int) $case->id, ConflictOption::K1_UBAH, $actor);
+            $resolvedProposed = is_array($resolved->proposed) ? $resolved->proposed : [];
+            $old = is_array($resolvedProposed['old'] ?? null) ? $resolvedProposed['old'] : [];
+            $undo = $this->confirmations->openK1Undo(
+                $telegramId,
+                $chatId,
+                (int) $message->id,
+                $entryType,
+                $candidateId,
+                $old,
+                $parseResultId,
+            );
+
+            if ($entryType === EntryType::Schedule->value) {
+                $schedule = Schedule::query()->find($candidateId);
+                $reply = $schedule instanceof Schedule
+                    ? $this->scheduleReplies->format($schedule)
+                    : ['text' => 'Jadwal lama diperbarui.', 'buttons' => []];
+            } else {
+                $expense = Expense::query()->find($candidateId);
+                $reply = $expense instanceof Expense
+                    ? $this->expenseReplies->format($expense)
+                    : ['text' => 'Pengeluaran lama diperbarui.', 'buttons' => []];
+            }
+
+            $reply['text'] = trim((string) $reply['text']).' Tekan Batalkan untuk mengembalikan nilai lama.';
+            $reply['buttons'] = [[
+                ['text' => 'Batalkan', 'callback_data' => "c:{$undo->id}:batal"],
+            ]];
+            $this->reply($message, $reply);
+
+            return;
+        }
+
+        $status = 'menunggu_konfirmasi';
+
+        if (($draft['jenis'] ?? null) === 'pengeluaran') {
+            $created = $this->expenses->createFromBot(
+                ExpenseDraft::fromArray($draft),
+                $status,
+                'bot',
+                $parseResultId,
+                $actor,
+            );
+            $savedType = EntryType::Expense->value;
+            $reply = $this->expenseReplies->format($created);
+        } else {
+            $created = $this->schedules->createFromBot(
+                EntryDraft::fromArray($draft),
+                $status,
+                'bot',
+                $parseResultId,
+                $actor,
+            );
+            $savedType = EntryType::Schedule->value;
+            $reply = $this->scheduleReplies->format($created);
+        }
+
+        $proposed['saved_new_entry_id'] = (int) $created->getKey();
+        $proposed['result_entry_id'] = (int) $created->getKey();
+        $proposed['result_code'] = (string) $created->getAttribute('code');
+        $this->conflicts->open(
+            ConflictKind::K1,
+            $savedType,
+            (int) $created->getKey(),
+            $proposed,
+            $parseResultId,
+            $actor,
+        );
+
+        $this->reply($message, $reply);
+    }
+
+    private function handleK2(IncomingMessage $message, Decision $decision, int $parseResultId): void
+    {
+        $conflict = $decision->conflict;
+        $draft = is_array($decision->entryDraft) ? $decision->entryDraft : [];
+        $entryType = $conflict?->entryType ?? (($draft['jenis'] ?? null) === 'pengeluaran'
+            ? EntryType::Expense->value
+            : EntryType::Schedule->value);
+        $candidateId = (int) ($conflict?->candidateId ?? 0);
+        $proposed = $conflict !== null ? $conflict->proposed : [];
+        $proposed['new'] = $draft;
+        $proposed['jenis'] = $proposed['jenis'] ?? ($draft['jenis'] ?? null);
+        $proposed['entry_type'] = $proposed['entry_type'] ?? $entryType;
+        $proposed['candidate_id'] = $proposed['candidate_id'] ?? $candidateId;
+        $proposed['redirected_from'] = ConflictKind::K1->value;
+
+        $this->conflicts->open(
+            ConflictKind::K2,
+            $entryType,
+            $candidateId > 0 ? $candidateId : null,
+            $proposed,
+            $parseResultId,
+            (string) $message->telegram_id,
+        );
+
+        $this->reply($message, [
+            'text' => 'Entri lama sudah diedit admin. Kasus K2 dibuka untuk ditinjau tanpa menimpa entri lama.',
+            'buttons' => [],
+        ]);
     }
 
     private function saveDirect(

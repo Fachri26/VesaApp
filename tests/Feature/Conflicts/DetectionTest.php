@@ -6,6 +6,7 @@ use App\Enums\ConflictKind;
 use App\Enums\EntryType;
 use App\Jobs\ProcessCallbackQuery;
 use App\Models\ConflictCase;
+use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\Schedule;
 use App\Models\TelegramUser;
@@ -337,6 +338,327 @@ class DetectionTest extends TestCase
         $this->assertDatabaseCount('schedules', 1);
     }
 
+    public function test_k1_schedule_asks_three_buttons_and_ubah_lama_raises_old_version_without_new_entry(): void
+    {
+        $client = $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: Bu X minta servis laptop besok jam 10';
+        $rawTwo = '[12/24, 10:05] Teknisi: Bu X minta servis laptop besok jam 11';
+        $this->bindAi([
+            $rawOne => $this->scheduleEntry(),
+            $rawTwo => $this->scheduleEntry(['waktu' => ['teks' => 'jam 11', 'bubble_index' => 0]]),
+        ]);
+
+        $first = $this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 601,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($first);
+        $old = Schedule::query()->sole();
+        $this->assertSame(1, $old->version);
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 602,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(1, Schedule::query()->count());
+        $confirmation = DB::table('pending_confirmations')->sole();
+        $question = $this->outboundPayload("confirm:{$confirmation->id}:question");
+        $buttons = $question['buttons'][0];
+        $this->assertSame(
+            ['Ubah jadwal lama', 'Tambah jadwal baru', 'Abaikan'],
+            array_column($buttons, 'text'),
+        );
+        $this->assertSame(
+            [
+                "c:{$confirmation->id}:pilih:ubah",
+                "c:{$confirmation->id}:pilih:tambah",
+                "c:{$confirmation->id}:pilih:abaikan",
+            ],
+            array_column($buttons, 'callback_data'),
+        );
+
+        $case = ConflictCase::query()->sole();
+        $this->assertSame(ConflictKind::K1, $case->kind);
+        $this->assertSame(EntryType::Schedule, $case->entry_type);
+        $this->assertSame($old->id, $case->entry_id);
+        $this->assertNull($case->resolved_at);
+
+        $this->runCallback("c:{$confirmation->id}:pilih:ubah", 602);
+
+        $updated = $old->fresh();
+        $this->assertSame(2, $updated->version);
+        $this->assertSame($client->id, $updated->client_id);
+        $this->assertSame(1, Schedule::query()->count());
+        $resolved = $case->fresh();
+        $this->assertSame('A', $resolved->chosen_option);
+        $this->assertSame(1001, $resolved->resolved_by_telegram_id);
+        $this->assertNotNull($resolved->resolved_at);
+    }
+
+    public function test_k1_schedule_tambah_baru_creates_new_entry_and_abaikan_does_nothing(): void
+    {
+        $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: Bu X minta servis laptop besok jam 10';
+        $rawTwo = '[12/24, 10:05] Teknisi: Bu X minta servis laptop besok jam 11';
+        $rawThree = '[12/24, 10:06] Teknisi: Bu X minta servis laptop besok jam 12';
+        $this->bindAi([
+            $rawOne => $this->scheduleEntry(),
+            $rawTwo => $this->scheduleEntry(['waktu' => ['teks' => 'jam 11', 'bubble_index' => 0]]),
+            $rawThree => $this->scheduleEntry(['waktu' => ['teks' => 'jam 12', 'bubble_index' => 0]]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 611,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $old = Schedule::query()->sole();
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 612,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+        $confirmation = DB::table('pending_confirmations')->sole();
+        $this->runCallback("c:{$confirmation->id}:pilih:tambah", 612);
+
+        $this->assertSame(2, Schedule::query()->count());
+        $this->assertSame(1, $old->fresh()->version);
+        $case = ConflictCase::query()->sole();
+        $this->assertSame('B', $case->fresh()->chosen_option);
+        $this->assertSame('tambah', $case->fresh()->proposed['result_action']);
+
+        $this->freezeAt('2026-12-24 10:10:00');
+        $third = $this->incoming([
+            'raw_text' => $rawThree,
+            'message_id' => 613,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($third);
+        $confirmationId = (int) DB::table('pending_confirmations')->where('state', 'menunggu')->value('id');
+        $this->runCallback("c:{$confirmationId}:pilih:abaikan", 613);
+
+        $this->assertSame(2, Schedule::query()->count());
+        $latestCase = ConflictCase::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame('C', $latestCase->chosen_option);
+    }
+
+    public function test_k1_manual_admin_edited_old_schedule_redirects_to_k2_without_overwrite(): void
+    {
+        $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: Bu X minta servis laptop besok jam 10';
+        $rawTwo = '[12/24, 10:05] Teknisi: Bu X minta servis laptop besok jam 11';
+        $this->bindAi([
+            $rawOne => $this->scheduleEntry(),
+            $rawTwo => $this->scheduleEntry(['waktu' => ['teks' => 'jam 11', 'bubble_index' => 0]]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 621,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $old = Schedule::query()->sole();
+        DB::table('entry_versions')->insert([
+            'entry_type' => 'schedule',
+            'entry_id' => $old->id,
+            'version' => 2,
+            'parse_result_id' => null,
+            'data' => json_encode(['id' => $old->id], JSON_THROW_ON_ERROR),
+            'source' => 'admin',
+            'created_at' => now('UTC'),
+        ]);
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 622,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(1, Schedule::query()->count());
+        $this->assertSame(1, $old->fresh()->version);
+        $case = ConflictCase::query()->sole();
+        $this->assertSame(ConflictKind::K2, $case->kind);
+        $this->assertSame($old->id, $case->entry_id);
+        $this->assertNull($case->resolved_at);
+        $this->assertDatabaseCount('pending_confirmations', 0);
+        $this->assertStringContainsString('K2', $this->outboundPayload("entry:{$second->update_id}:reply")['text']);
+    }
+
+    public function test_k1_schedule_option_b_auto_updates_old_and_undo_restores_new_version(): void
+    {
+        $this->client('Bu X');
+        Settings::set('conflict.K1', 'B', 'admin@contoh.test');
+        $rawOne = '[12/24, 10:00] Teknisi: Bu X minta servis laptop besok jam 10';
+        $rawTwo = '[12/24, 10:05] Teknisi: Bu X minta servis laptop besok jam 11';
+        $this->bindAi([
+            $rawOne => $this->scheduleEntry(),
+            $rawTwo => $this->scheduleEntry(['waktu' => ['teks' => 'jam 11', 'bubble_index' => 0]]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 631,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $old = Schedule::query()->sole();
+        $oldStart = $old->starts_at?->toIso8601String();
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 632,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(2, $old->fresh()->version);
+        $this->assertNotSame($oldStart, $old->fresh()->starts_at?->toIso8601String());
+        $reply = $this->outboundPayload("entry:{$second->update_id}:reply");
+        $this->assertSame('Batalkan', $reply['buttons'][0][0]['text']);
+        $undoId = (int) DB::table('pending_confirmations')->where('state', 'menunggu')->value('id');
+
+        $this->runCallback("c:{$undoId}:batal", 632);
+
+        $restored = $old->fresh();
+        $this->assertSame(3, $restored->version);
+        $this->assertSame($oldStart, $restored->starts_at?->toIso8601String());
+        $this->assertSame(3, DB::table('entry_versions')->where('entry_type', 'schedule')->where('entry_id', $old->id)->count());
+    }
+
+    public function test_k1_schedule_option_c_saves_waiting_confirmation_and_opens_case(): void
+    {
+        $this->client('Bu X');
+        Settings::set('conflict.K1', 'C', 'admin@contoh.test');
+        $rawOne = '[12/24, 10:00] Teknisi: Bu X minta servis laptop besok jam 10';
+        $rawTwo = '[12/24, 10:05] Teknisi: Bu X minta servis laptop besok jam 11';
+        $this->bindAi([
+            $rawOne => $this->scheduleEntry(),
+            $rawTwo => $this->scheduleEntry(['waktu' => ['teks' => 'jam 11', 'bubble_index' => 0]]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 641,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $old = Schedule::query()->sole();
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 642,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(2, Schedule::query()->count());
+        $this->assertSame(1, $old->fresh()->version);
+        $new = Schedule::query()->orderByDesc('id')->firstOrFail();
+        $this->assertNotSame($old->id, $new->id);
+        $this->assertSame('menunggu_konfirmasi', $new->status->value);
+        $case = ConflictCase::query()->sole();
+        $this->assertSame(ConflictKind::K1, $case->kind);
+        $this->assertSame($new->id, $case->entry_id);
+        $this->assertNull($case->resolved_at);
+        $this->assertStringContainsString(
+            'Jadwal menunggu konfirmasi',
+            $this->outboundPayload("entry:{$second->update_id}:reply")['text'],
+        );
+    }
+
+    public function test_k1_expense_asks_expense_buttons_and_ignores_empty_item_name(): void
+    {
+        $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: beli sparepart 250rb buat Bu X';
+        $rawTwo = '[12/24, 10:05] Teknisi: beli sparepart lagi 250rb buat Bu X';
+        $this->bindAi([
+            $rawOne => $this->expenseEntry([
+                'klien' => ['placeholder' => 'KLIEN-DIKENAL-1', 'nama_mentah' => null],
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+                'kategori' => 'sparepart',
+                'nama_barang' => 'sparepart',
+            ]),
+            $rawTwo => $this->expenseEntry([
+                'klien' => ['placeholder' => 'KLIEN-DIKENAL-1', 'nama_mentah' => null],
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+                'kategori' => 'sparepart',
+                'nama_barang' => 'Spare Part!',
+            ]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 651,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $this->assertSame(1, Expense::query()->count());
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 652,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(1, Expense::query()->count());
+        $confirmation = DB::table('pending_confirmations')->sole();
+        $question = $this->outboundPayload("confirm:{$confirmation->id}:question");
+        $this->assertSame(
+            ['Ubah pengeluaran lama', 'Tambah baru', 'Abaikan'],
+            array_column($question['buttons'][0], 'text'),
+        );
+
+        $confirmationId = (int) $confirmation->id;
+        $this->runCallback("c:{$confirmationId}:pilih:abaikan", 652);
+        $this->assertSame(1, Expense::query()->count());
+
+        Settings::set('conflict.criteria.K1', ['item_similarity' => 1.0], 'admin@contoh.test');
+        $detector = app(\App\Services\Conflicts\Detection\SimilarityDetector::class);
+        $ctx = \App\Services\Parser\Time\ConversationContext::fromConversation(
+            app(ConversationHeaderParser::class)->parse($rawTwo, new HeaderContext(CarbonImmutable::now('UTC'), ['Teknisi'])),
+            CarbonImmutable::now('UTC'),
+        );
+        $this->assertNotNull($detector->detect([
+            'jenis' => 'pengeluaran',
+            'amount' => 250000,
+            'tanggal_wib' => '2026-12-24',
+            'item_name' => 'sparepart',
+        ], [], $ctx));
+
+        $ctxEmpty = \App\Services\Parser\Time\ConversationContext::fromConversation(
+            app(ConversationHeaderParser::class)->parse($rawTwo, new HeaderContext(CarbonImmutable::now('UTC'), ['Teknisi'])),
+            CarbonImmutable::now('UTC'),
+        );
+        $this->assertNull($detector->detect([
+            'jenis' => 'pengeluaran',
+            'amount' => 250000,
+            'tanggal_wib' => '2026-12-24',
+            'item_name' => '',
+        ], [], $ctxEmpty));
+    }
+
+    private function runCallback(string $data, int $messageId = 600): void
+    {
+        $callback = $this->incoming([
+            'update_type' => 'callback_query',
+            'update_kind' => 'callback_query',
+            'message_id' => $messageId,
+            'callback_data' => $data,
+            'callback_query_id' => 'cbq-'.$messageId.'-'.md5($data),
+            'raw_text' => null,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        (new ProcessCallbackQuery($callback->id))->handle(
+            app(ConfirmationService::class),
+            app(Outbox::class),
+        );
+    }
+
     private function process(IncomingMessage $message): void
     {
         $this->assertTrue(app(MessageProcessor::class)->process($message->id));
@@ -389,14 +711,23 @@ class DetectionTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function scheduleEntry(): array
+    private function scheduleEntry(array $overrides = []): array
     {
-        return $this->aiEntry('jadwal', [
+        return $this->aiEntry('jadwal', array_replace_recursive([
             'klien' => ['placeholder' => 'KLIEN-DIKENAL-1', 'nama_mentah' => null],
             'tanggal' => ['teks' => 'besok', 'bubble_index' => 0],
             'waktu' => ['teks' => 'jam 10', 'bubble_index' => 0],
             'masalah' => 'servis laptop',
             'pekerjaan' => 'laptop_komputer',
-        ]);
+        ], $overrides));
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function expenseEntry(array $overrides = []): array
+    {
+        return $this->aiEntry('pengeluaran', $overrides);
     }
 }

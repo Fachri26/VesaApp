@@ -53,6 +53,7 @@ class SettingsTest extends TestCase
         }
 
         $expected['conflict.K11'] = 'A';
+        $expected['conflict.criteria.K1'] = ['item_similarity' => 0.8];
 
         $rows = DB::table('settings')->pluck('value', 'key');
 

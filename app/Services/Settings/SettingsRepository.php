@@ -64,6 +64,11 @@ class SettingsRepository
             'values' => ['A', 'B'],
         ];
 
+        $definitions['conflict.criteria.K1'] = [
+            'type' => 'array',
+            'default' => ['item_similarity' => 0.8],
+        ];
+
         return $definitions;
     }
 
@@ -311,8 +316,32 @@ class SettingsRepository
             'schedule.visit_hours' => $this->validateVisitHours($value),
             'prayer.offsets_min' => $this->validatePrayerOffsets($value),
             'parser.technician_names' => $this->validateTechnicianNames($value),
+            'conflict.criteria.K1' => $this->validateK1Criteria($value),
             default => $value,
         };
+    }
+
+    /**
+     * @param  array<mixed>  $value
+     * @return array{item_similarity: float}
+     */
+    private function validateK1Criteria(array $value): array
+    {
+        if (! array_key_exists('item_similarity', $value)) {
+            throw new InvalidArgumentException('Setting conflict.criteria.K1 wajib memuat item_similarity.');
+        }
+
+        $similarity = $value['item_similarity'];
+
+        if (! is_int($similarity) && ! is_float($similarity)) {
+            throw new InvalidArgumentException('Setting conflict.criteria.K1.item_similarity harus berupa angka.');
+        }
+
+        if ($similarity < 0 || $similarity > 1) {
+            throw new InvalidArgumentException('Setting conflict.criteria.K1.item_similarity harus antara 0 dan 1.');
+        }
+
+        return ['item_similarity' => (float) $similarity];
     }
 
     /**

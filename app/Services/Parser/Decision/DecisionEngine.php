@@ -192,7 +192,8 @@ final class DecisionEngine
         }
 
         $draft = $this->buildScheduleDraft($data, $match, $resolved);
-        $kind = $this->applySimilarityDetector($ctx, $draft, $data, $reasons, $questions);
+        $conflict = $this->applySimilarityDetector($ctx, $draft, $data, $reasons, $questions);
+        $kind = $conflict?->kind;
 
         if ($reasons === []) {
             return new Decision(Decision::OUTCOME_SIMPAN_LANGSUNG, $draft, [], []);
@@ -205,6 +206,7 @@ final class DecisionEngine
             $reasons,
             null,
             $kind,
+            $conflict,
         );
     }
 
@@ -298,7 +300,8 @@ final class DecisionEngine
         }
 
         $draft = $this->buildExpenseDraft($data, $match, $amount, $dateWib);
-        $kind = $this->applySimilarityDetector($ctx, $draft, $data, $reasons, $questions);
+        $conflict = $this->applySimilarityDetector($ctx, $draft, $data, $reasons, $questions);
+        $kind = $conflict?->kind;
 
         if ($reasons === []) {
             return new Decision(Decision::OUTCOME_SIMPAN_LANGSUNG, $draft, [], []);
@@ -311,6 +314,7 @@ final class DecisionEngine
             $reasons,
             null,
             $kind,
+            $conflict,
         );
     }
 
@@ -420,7 +424,7 @@ final class DecisionEngine
         array $data,
         array &$reasons,
         array &$questions,
-    ): ?string {
+    ): ?ConflictDetection {
         if ($ctx->similarityDetector === null) {
             return null;
         }
@@ -435,7 +439,7 @@ final class DecisionEngine
             $this->addQuestion($questions, $this->questions->generic($conflict->reason));
         }
 
-        return $conflict->kind;
+        return $conflict;
     }
 
     /**

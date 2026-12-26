@@ -5,11 +5,16 @@ namespace App\Services\Telegram;
 use App\Enums\ConfirmationState;
 use App\Exceptions\Conflicts\ConflictAlreadyResolvedException;
 use App\Jobs\ProcessIncomingMessage;
+use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\PendingConfirmation;
+use App\Models\Schedule;
+use App\Services\Audit\EntryWriter;
+use App\Services\Audit\VersionMismatchException;
 use App\Services\Bot\ExpenseReplyFormatter;
 use App\Services\Bot\ScheduleReplyFormatter;
 use App\Services\Conflicts\ConflictCaseService;
+use App\Services\Conflicts\ConflictOption;
 use App\Services\Expenses\ExpenseDraft;
 use App\Services\Expenses\ExpenseWriter;
 use App\Services\Messaging\Outbox;
@@ -60,6 +65,7 @@ final class ConfirmationService
         private readonly ExpenseWriter $expenses,
         private readonly ExpenseReplyFormatter $expenseReplies,
         private readonly ConflictCaseService $conflicts,
+        private readonly EntryWriter $entries,
     ) {}
 
     public function open(
@@ -183,6 +189,134 @@ final class ConfirmationService
         });
     }
 
+    public function openK1Question(
+        int $telegramId,
+        int $chatId,
+        int $pesanMasukId,
+        int $conflictCaseId,
+        array $draft,
+        ?string $candidateCode,
+        ?int $parseResultId,
+    ): PendingConfirmation {
+        return DB::transaction(function () use ($telegramId, $chatId, $pesanMasukId, $conflictCaseId, $draft, $candidateCode, $parseResultId): PendingConfirmation {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $this->supersede($telegramId);
+
+            $now = CarbonImmutable::now('UTC');
+            $expireHours = max(1, (int) Settings::get('confirm.expire_hours'));
+            $id = (int) DB::table('pending_confirmations')->insertGetId([
+                'telegram_id' => $telegramId,
+                'chat_id' => $chatId,
+                'bot_message_id' => 0,
+                'pesan_masuk_id' => $pesanMasukId,
+                'parse_result_id' => $parseResultId,
+                'payload' => '{}',
+                'state' => ConfirmationState::Menunggu->value,
+                'expires_at' => $now->addHours($expireHours),
+                'created_at' => $now,
+                'closed_at' => null,
+            ]);
+
+            $jenis = (string) ($draft['jenis'] ?? 'jadwal');
+            $labels = ConflictOption::k1ButtonLabels($jenis);
+            $code = is_string($candidateCode) && trim($candidateCode) !== '' ? trim($candidateCode) : null;
+            $subject = $jenis === 'pengeluaran' ? 'Pengeluaran mirip' : 'Jadwal mirip';
+            $text = $code !== null
+                ? "{$subject} sudah tercatat sebagai {$code}. Apa yang ingin dilakukan?"
+                : "{$subject} sudah tercatat. Apa yang ingin dilakukan?";
+            $buttons = [[
+                [
+                    'text' => $labels[ConflictOption::K1_BUTTON_UBAH],
+                    'callback_data' => "c:{$id}:pilih:".ConflictOption::K1_BUTTON_UBAH,
+                ],
+                [
+                    'text' => $labels[ConflictOption::K1_BUTTON_TAMBAH],
+                    'callback_data' => "c:{$id}:pilih:".ConflictOption::K1_BUTTON_TAMBAH,
+                ],
+                [
+                    'text' => $labels[ConflictOption::K1_BUTTON_ABAIKAN],
+                    'callback_data' => "c:{$id}:pilih:".ConflictOption::K1_BUTTON_ABAIKAN,
+                ],
+            ]];
+            $payload = [
+                'jenis' => 'k1_mirip',
+                'entry' => $draft,
+                'entry_jenis' => $jenis,
+                'parse_result_id' => $parseResultId,
+                'reasons' => ['bentrok'],
+                'kind' => 'K1',
+                'conflict_case_id' => $conflictCaseId,
+                'entry_code' => $code,
+                'questions' => [
+                    [
+                        'field' => 'k1',
+                        'text' => $text,
+                        'buttons' => array_merge(...$buttons),
+                        'priority' => 1,
+                    ],
+                ],
+                'reminded' => false,
+                'round' => 1,
+            ];
+
+            DB::table('pending_confirmations')
+                ->where('id', $id)
+                ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+            $this->outbox->enqueue(
+                "confirm:{$id}:question",
+                $chatId,
+                'tombol',
+                [
+                    'text' => $text."\n\n".self::NOTICE,
+                    'buttons' => $buttons,
+                ],
+                $telegramId,
+            );
+
+            return PendingConfirmation::query()->findOrFail($id);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $old
+     */
+    public function openK1Undo(
+        int $telegramId,
+        int $chatId,
+        int $pesanMasukId,
+        string $entryType,
+        int $entryId,
+        array $old,
+        ?int $parseResultId,
+    ): PendingConfirmation {
+        $now = CarbonImmutable::now('UTC');
+        $expireHours = max(1, (int) Settings::get('confirm.expire_hours'));
+        $payload = [
+            'jenis' => 'k1_undo',
+            'entry_type' => $entryType,
+            'entry_id' => $entryId,
+            'old' => $old,
+            'parse_result_id' => $parseResultId,
+            'reminded' => false,
+            'round' => 1,
+        ];
+        $id = (int) DB::table('pending_confirmations')->insertGetId([
+            'telegram_id' => $telegramId,
+            'chat_id' => $chatId,
+            'bot_message_id' => 0,
+            'pesan_masuk_id' => $pesanMasukId,
+            'parse_result_id' => $parseResultId,
+            'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'state' => ConfirmationState::Menunggu->value,
+            'expires_at' => $now->addHours($expireHours),
+            'created_at' => $now,
+            'closed_at' => null,
+        ]);
+
+        return PendingConfirmation::query()->findOrFail($id);
+    }
+
     public function handleCallback(IncomingMessage $message, ConfirmationCallback $callback): string
     {
         $now = CarbonImmutable::now('UTC');
@@ -220,6 +354,27 @@ final class ConfirmationService
 
             $action = strtolower($callback->action);
             $option = $callback->option !== null ? strtolower($callback->option) : null;
+
+            if (($payload['jenis'] ?? null) === 'k1_undo'
+                && ($action === 'batal' || ($action === 'pilih' && $option === 'batal'))) {
+                if (! $this->restoreK1Undo($payload, (int) $message->telegram_id)) {
+                    return self::RESULT_STALE;
+                }
+
+                $effectiveMessageId = (int) $row->bot_message_id > 0
+                    ? (int) $row->bot_message_id
+                    : (int) ($message->message_id ?? 0);
+                $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+                $row->bot_message_id = $effectiveMessageId;
+                $this->enqueueEditSummary(
+                    $row,
+                    ['reply' => ['text' => 'Perubahan dibatalkan. Nilai lama dikembalikan.', 'buttons' => []]],
+                    self::RESULT_APPROVED,
+                    $effectiveMessageId,
+                );
+
+                return self::RESULT_ANSWERED;
+            }
 
             if (in_array($action, ['batal', 'tolak', 'tidak'], true)
                 || ($action === 'pilih' && in_array($option, ['batal', 'tolak', 'tidak'], true))) {
@@ -290,6 +445,37 @@ final class ConfirmationService
                 $text = $conflictOption === 'A'
                     ? (is_string($code) && trim($code) !== '' ? "Sudah tercatat sebagai {$code}" : 'Sudah tercatat')
                     : 'Proses ulang belum tersedia.';
+                $row->bot_message_id = $effectiveMessageId;
+                $this->enqueueEditSummary(
+                    $row,
+                    ['reply' => ['text' => $text, 'buttons' => []]],
+                    self::RESULT_APPROVED,
+                    $effectiveMessageId,
+                );
+
+                return self::RESULT_ANSWERED;
+            }
+
+            if (isset($payload['conflict_case_id'])
+                && $action === 'pilih'
+                && ($conflictOption = ConflictOption::k1ActionFromButton((string) $option)) !== null) {
+                try {
+                    $resolved = $this->conflicts->resolve(
+                        (int) $payload['conflict_case_id'],
+                        $conflictOption,
+                        (string) $message->telegram_id,
+                    );
+                } catch (ConflictAlreadyResolvedException) {
+                    return self::RESULT_STALE;
+                } catch (\InvalidArgumentException) {
+                    return self::RESULT_UNSUPPORTED;
+                }
+
+                $effectiveMessageId = (int) $row->bot_message_id > 0
+                    ? (int) $row->bot_message_id
+                    : (int) ($message->message_id ?? 0);
+                $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+                $text = $this->k1ResultText($resolved, (string) $option);
                 $row->bot_message_id = $effectiveMessageId;
                 $this->enqueueEditSummary(
                     $row,
@@ -1005,6 +1191,94 @@ final class ConfirmationService
             ],
             $message->telegram_id,
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function restoreK1Undo(array $payload, int $telegramId): bool
+    {
+        $entryType = (string) ($payload['entry_type'] ?? '');
+        $entryId = (int) ($payload['entry_id'] ?? 0);
+        $old = is_array($payload['old'] ?? null) ? $payload['old'] : [];
+
+        if ($entryId <= 0 || $old === []) {
+            return false;
+        }
+
+        if ($entryType === 'schedule') {
+            $entry = Schedule::withTrashed()->find($entryId);
+
+            if (! $entry instanceof Schedule) {
+                return false;
+            }
+
+            $changes = [];
+
+            foreach ([
+                'client_id', 'contact_id', 'job_type', 'starts_at', 'window_end',
+                'duration_min', 'time_exact', 'location', 'problem', 'status',
+            ] as $key) {
+                if (array_key_exists($key, $old)) {
+                    $changes[$key] = $old[$key];
+                }
+            }
+
+            try {
+                $this->entries->update($entry, (int) $entry->version, $changes, (string) $telegramId, 'bot');
+            } catch (VersionMismatchException) {
+                return false;
+            }
+
+            return true;
+        }
+
+        if ($entryType === 'expense') {
+            $entry = Expense::withTrashed()->find($entryId);
+
+            if (! $entry instanceof Expense) {
+                return false;
+            }
+
+            $changes = [];
+
+            foreach ([
+                'category_id', 'client_id', 'schedule_id', 'amount', 'spent_on',
+                'item_name', 'supplier', 'notes', 'paid_on', 'status',
+            ] as $key) {
+                if (array_key_exists($key, $old)) {
+                    $changes[$key] = $old[$key];
+                }
+            }
+
+            try {
+                $this->entries->update($entry, (int) $entry->version, $changes, (string) $telegramId, 'bot');
+            } catch (VersionMismatchException) {
+                return false;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private function k1ResultText(\App\Models\ConflictCase $case, string $option): string
+    {
+        $proposed = is_array($case->proposed) ? $case->proposed : [];
+        $label = $case->entry_type->value === 'expense' ? 'Pengeluaran' : 'Jadwal';
+        $code = is_string($proposed['result_code'] ?? null) ? trim($proposed['result_code']) : '';
+        $action = (string) ($proposed['result_action'] ?? '');
+
+        if ($action === 'ubah' || $option === ConflictOption::K1_BUTTON_UBAH) {
+            return $code !== '' ? "{$label} {$code} diperbarui." : "{$label} lama diperbarui.";
+        }
+
+        if ($action === 'tambah' || $option === ConflictOption::K1_BUTTON_TAMBAH) {
+            return $code !== '' ? "{$label} baru {$code} ditambahkan." : "{$label} baru ditambahkan.";
+        }
+
+        return 'Diabaikan.';
     }
 
     private function normalizeText(string $text): string

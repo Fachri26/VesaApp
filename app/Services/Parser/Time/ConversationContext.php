@@ -19,10 +19,15 @@ final readonly class ConversationContext
         public bool $hasHeader = true,
         public array $bubbleRoles = [],
         public ?SimilarityDetector $similarityDetector = null,
+        public ?string $messageContentHash = null,
     ) {}
 
-    public static function fromConversation(ParsedConversation $conversation, CarbonImmutable $receivedAt): self
-    {
+    public static function fromConversation(
+        ParsedConversation $conversation,
+        CarbonImmutable $receivedAt,
+        ?SimilarityDetector $similarityDetector = null,
+        ?string $messageContentHash = null,
+    ): self {
         $receivedAtWib = $receivedAt->setTimezone('Asia/Jakarta');
         $bubbleDates = [];
         $bubbleRoles = [];
@@ -38,6 +43,8 @@ final readonly class ConversationContext
             $receivedAtWib->startOfDay(),
             $conversation->hasHeader,
             $bubbleRoles,
+            $similarityDetector,
+            $messageContentHash,
         );
     }
 }
