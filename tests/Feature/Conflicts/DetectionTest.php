@@ -13,6 +13,7 @@ use App\Models\TelegramUser;
 use App\Services\Conflicts\ConflictCaseService;
 use App\Services\Conflicts\Detection\ContentHash;
 use App\Services\Conflicts\Detection\DuplicatePasteDetector;
+use App\Services\Conflicts\Detection\SimilarityDetector;
 use App\Services\Messaging\Outbox;
 use App\Services\Parser\Ai\AiParser;
 use App\Services\Parser\Ai\FakeAiParser;
@@ -21,6 +22,7 @@ use App\Services\Parser\Header\ConversationHeaderParser;
 use App\Services\Parser\Header\HeaderContext;
 use App\Services\Parser\Text\MaskContext;
 use App\Services\Parser\Text\Masker;
+use App\Services\Parser\Time\ConversationContext;
 use App\Services\Settings\Settings;
 use App\Services\Settings\SettingsRepository;
 use App\Services\Telegram\ConfirmationService;
@@ -618,8 +620,8 @@ class DetectionTest extends TestCase
         $this->assertSame(1, Expense::query()->count());
 
         Settings::set('conflict.criteria.K1', ['item_similarity' => 1.0], 'admin@contoh.test');
-        $detector = app(\App\Services\Conflicts\Detection\SimilarityDetector::class);
-        $ctx = \App\Services\Parser\Time\ConversationContext::fromConversation(
+        $detector = app(SimilarityDetector::class);
+        $ctx = ConversationContext::fromConversation(
             app(ConversationHeaderParser::class)->parse($rawTwo, new HeaderContext(CarbonImmutable::now('UTC'), ['Teknisi'])),
             CarbonImmutable::now('UTC'),
         );
@@ -630,7 +632,7 @@ class DetectionTest extends TestCase
             'item_name' => 'sparepart',
         ], [], $ctx));
 
-        $ctxEmpty = \App\Services\Parser\Time\ConversationContext::fromConversation(
+        $ctxEmpty = ConversationContext::fromConversation(
             app(ConversationHeaderParser::class)->parse($rawTwo, new HeaderContext(CarbonImmutable::now('UTC'), ['Teknisi'])),
             CarbonImmutable::now('UTC'),
         );
@@ -867,8 +869,8 @@ class DetectionTest extends TestCase
         $this->assertSame(2, Expense::query()->count());
         $this->assertDatabaseCount('conflict_cases', 0);
 
-        $detector = app(\App\Services\Conflicts\Detection\SimilarityDetector::class);
-        $ctx = \App\Services\Parser\Time\ConversationContext::fromConversation(
+        $detector = app(SimilarityDetector::class);
+        $ctx = ConversationContext::fromConversation(
             app(ConversationHeaderParser::class)->parse($rawTwo, new HeaderContext(CarbonImmutable::now('UTC'), ['Teknisi'])),
             CarbonImmutable::now('UTC'),
         );

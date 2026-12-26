@@ -5,6 +5,7 @@ namespace App\Services\Telegram;
 use App\Enums\ConfirmationState;
 use App\Exceptions\Conflicts\ConflictAlreadyResolvedException;
 use App\Jobs\ProcessIncomingMessage;
+use App\Models\ConflictCase;
 use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\PendingConfirmation;
@@ -1374,7 +1375,7 @@ final class ConfirmationService
         return false;
     }
 
-    private function k1ResultText(\App\Models\ConflictCase $case, string $option): string
+    private function k1ResultText(ConflictCase $case, string $option): string
     {
         $proposed = is_array($case->proposed) ? $case->proposed : [];
         $label = $case->entry_type->value === 'expense' ? 'Pengeluaran' : 'Jadwal';
@@ -1392,7 +1393,7 @@ final class ConfirmationService
         return 'Diabaikan.';
     }
 
-    private function k6ResultText(\App\Models\ConflictCase $case, string $option): string
+    private function k6ResultText(ConflictCase $case, string $option): string
     {
         $proposed = is_array($case->proposed) ? $case->proposed : [];
         $code = is_string($proposed['result_code'] ?? null) ? trim($proposed['result_code']) : '';
