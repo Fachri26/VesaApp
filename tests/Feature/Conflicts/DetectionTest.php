@@ -642,6 +642,258 @@ class DetectionTest extends TestCase
         ], [], $ctxEmpty));
     }
 
+    public function test_k6_asks_ganda_and_abaikan_does_not_save(): void
+    {
+        $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: beli kabel hdmi 250rb kategori sparepart';
+        $rawTwo = '[12/24, 10:05] Teknisi: beli lampu led 250rb kategori sparepart';
+        $this->bindAi([
+            $rawOne => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'kabel hdmi',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+            $rawTwo => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'lampu led',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 661,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $this->assertSame(1, Expense::query()->count());
+
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 662,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(1, Expense::query()->count());
+        $confirmation = DB::table('pending_confirmations')->sole();
+        $question = $this->outboundPayload("confirm:{$confirmation->id}:question");
+        $this->assertStringContainsString('Ganda?', $question['text']);
+        $this->assertSame(['Simpan lagi', 'Abaikan'], array_column($question['buttons'][0], 'text'));
+        $this->assertSame(
+            ["c:{$confirmation->id}:pilih:simpan", "c:{$confirmation->id}:pilih:abaikan"],
+            array_column($question['buttons'][0], 'callback_data'),
+        );
+
+        $case = ConflictCase::query()->sole();
+        $this->assertSame(ConflictKind::K6, $case->kind);
+        $this->assertSame(EntryType::Expense, $case->entry_type);
+        $this->assertNull($case->resolved_at);
+
+        $this->runCallback("c:{$confirmation->id}:pilih:abaikan", 662);
+
+        $this->assertSame(1, Expense::query()->count());
+        $resolved = $case->fresh();
+        $this->assertSame('B', $resolved->chosen_option);
+        $this->assertSame(1001, $resolved->resolved_by_telegram_id);
+        $this->assertNull($resolved->resolved_by);
+        $this->assertSame('abaikan', $resolved->proposed['result_action'] ?? null);
+        $this->assertNotNull($resolved->resolved_at);
+    }
+
+    public function test_k6_simpan_lagi_saves_expense_after_question(): void
+    {
+        $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: beli kabel hdmi 250rb kategori sparepart';
+        $rawTwo = '[12/24, 10:05] Teknisi: beli lampu led 250rb kategori sparepart';
+        $this->bindAi([
+            $rawOne => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'kabel hdmi',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+            $rawTwo => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'lampu led',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 671,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $this->process($this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 672,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+
+        $confirmation = DB::table('pending_confirmations')->sole();
+        $this->runCallback("c:{$confirmation->id}:pilih:simpan", 672);
+
+        $this->assertSame(2, Expense::query()->count());
+        $new = Expense::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame(250000, (int) $new->amount);
+        $case = ConflictCase::query()->sole();
+        $this->assertSame('A', $case->chosen_option);
+        $this->assertSame(1001, $case->resolved_by_telegram_id);
+        $this->assertSame('simpan', $case->proposed['result_action'] ?? null);
+        $this->assertSame($new->code, $case->proposed['result_code'] ?? null);
+        $this->assertStringContainsString(
+            'disimpan',
+            $this->outboundPayload("confirm:{$confirmation->id}:edit")['text'],
+        );
+    }
+
+    public function test_k6_option_b_saves_expense_and_opens_case_for_review(): void
+    {
+        $this->client('Bu X');
+        Settings::set('conflict.K6', 'B', 'admin@contoh.test');
+        $rawOne = '[12/24, 10:00] Teknisi: beli kabel hdmi 250rb kategori sparepart';
+        $rawTwo = '[12/24, 10:05] Teknisi: beli lampu led 250rb kategori sparepart';
+        $this->bindAi([
+            $rawOne => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'kabel hdmi',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+            $rawTwo => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'lampu led',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 681,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 682,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(2, Expense::query()->count());
+        $new = Expense::query()->orderByDesc('id')->firstOrFail();
+        $case = ConflictCase::query()->sole();
+        $this->assertSame(ConflictKind::K6, $case->kind);
+        $this->assertSame(EntryType::Expense, $case->entry_type);
+        $this->assertSame($new->id, $case->entry_id);
+        $this->assertNull($case->resolved_at);
+        $this->assertNull($case->chosen_option);
+        $this->assertSame($new->id, $case->proposed['saved_new_entry_id'] ?? null);
+        $this->assertDatabaseCount('pending_confirmations', 0);
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'conflict_opened')->count());
+        $reply = $this->outboundPayload("entry:{$second->update_id}:reply");
+        $this->assertStringContainsString('Ditandai kemungkinan ganda', $reply['text']);
+    }
+
+    public function test_k6_option_c_rejects_without_saving(): void
+    {
+        $this->client('Bu X');
+        Settings::set('conflict.K6', 'C', 'admin@contoh.test');
+        $rawOne = '[12/24, 10:00] Teknisi: beli kabel hdmi 250rb kategori sparepart';
+        $rawTwo = '[12/24, 10:05] Teknisi: beli lampu led 250rb kategori sparepart';
+        $this->bindAi([
+            $rawOne => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'kabel hdmi',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+            $rawTwo => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'lampu led',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 691,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $second = $this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 692,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($second);
+
+        $this->assertSame(1, Expense::query()->count());
+        $case = ConflictCase::query()->sole();
+        $this->assertSame(ConflictKind::K6, $case->kind);
+        $this->assertSame('C', $case->chosen_option);
+        $this->assertSame(1001, $case->resolved_by_telegram_id);
+        $this->assertNotNull($case->resolved_at);
+        $this->assertStringContainsString(
+            'ditolak otomatis',
+            $this->outboundPayload("entry:{$second->update_id}:reply")['text'],
+        );
+    }
+
+    public function test_k6_ignores_different_category_and_respects_window_days(): void
+    {
+        $this->client('Bu X');
+        $rawOne = '[12/24, 10:00] Teknisi: beli kabel hdmi 250rb kategori sparepart';
+        $rawTwo = '[12/24, 10:05] Teknisi: beli lampu led 250rb kategori lain-lain';
+        $this->bindAi([
+            $rawOne => $this->expenseEntry([
+                'kategori' => 'sparepart',
+                'nama_barang' => 'kabel hdmi',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+            $rawTwo => $this->expenseEntry([
+                'kategori' => 'lain-lain',
+                'nama_barang' => 'lampu led',
+                'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            ]),
+        ]);
+
+        $this->process($this->incoming([
+            'raw_text' => $rawOne,
+            'message_id' => 701,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+        $this->process($this->incoming([
+            'raw_text' => $rawTwo,
+            'message_id' => 702,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]));
+
+        $this->assertSame(2, Expense::query()->count());
+        $this->assertDatabaseCount('conflict_cases', 0);
+
+        $detector = app(\App\Services\Conflicts\Detection\SimilarityDetector::class);
+        $ctx = \App\Services\Parser\Time\ConversationContext::fromConversation(
+            app(ConversationHeaderParser::class)->parse($rawTwo, new HeaderContext(CarbonImmutable::now('UTC'), ['Teknisi'])),
+            CarbonImmutable::now('UTC'),
+        );
+
+        $outside = $detector->detect([
+            'jenis' => 'pengeluaran',
+            'amount' => 250000,
+            'category' => 'sparepart',
+            'tanggal_wib' => '2026-12-26',
+            'item_name' => 'sensor',
+        ], [], $ctx);
+        $this->assertNull($outside);
+
+        $inside = $detector->detect([
+            'jenis' => 'pengeluaran',
+            'amount' => 250000,
+            'category' => 'sparepart',
+            'tanggal_wib' => '2026-12-25',
+            'item_name' => 'sensor',
+        ], [], $ctx);
+        $this->assertNotNull($inside);
+        $this->assertSame('K6', $inside->kind);
+        $this->assertSame(1, $inside->proposed['window_days'] ?? null);
+    }
+
     private function runCallback(string $data, int $messageId = 600): void
     {
         $callback = $this->incoming([

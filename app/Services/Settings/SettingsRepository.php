@@ -69,6 +69,11 @@ class SettingsRepository
             'default' => ['item_similarity' => 0.8],
         ];
 
+        $definitions['conflict.criteria.K6'] = [
+            'type' => 'array',
+            'default' => ['window_days' => 1],
+        ];
+
         return $definitions;
     }
 
@@ -317,6 +322,7 @@ class SettingsRepository
             'prayer.offsets_min' => $this->validatePrayerOffsets($value),
             'parser.technician_names' => $this->validateTechnicianNames($value),
             'conflict.criteria.K1' => $this->validateK1Criteria($value),
+            'conflict.criteria.K6' => $this->validateK6Criteria($value),
             default => $value,
         };
     }
@@ -342,6 +348,29 @@ class SettingsRepository
         }
 
         return ['item_similarity' => (float) $similarity];
+    }
+
+    /**
+     * @param  array<mixed>  $value
+     * @return array{window_days: int}
+     */
+    private function validateK6Criteria(array $value): array
+    {
+        if (! array_key_exists('window_days', $value)) {
+            throw new InvalidArgumentException('Setting conflict.criteria.K6 wajib memuat window_days.');
+        }
+
+        $days = $value['window_days'];
+
+        if (! is_int($days)) {
+            throw new InvalidArgumentException('Setting conflict.criteria.K6.window_days harus berupa bilangan bulat.');
+        }
+
+        if ($days < 0 || $days > 365) {
+            throw new InvalidArgumentException('Setting conflict.criteria.K6.window_days harus antara 0 dan 365.');
+        }
+
+        return ['window_days' => $days];
     }
 
     /**

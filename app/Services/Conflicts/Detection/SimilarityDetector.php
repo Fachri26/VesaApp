@@ -125,46 +125,103 @@ final class SimilarityDetector implements SimilarityDetectorContract
         }
 
         $itemName = is_string($draft['item_name'] ?? null) ? $this->normalizeItem($draft['item_name']) : '';
+        $columns = [
+            'id',
+            'code',
+            'category_id',
+            'client_id',
+            'schedule_id',
+            'amount',
+            'spent_on',
+            'item_name',
+            'supplier',
+            'notes',
+            'paid_on',
+            'status',
+            'parse_result_id',
+        ];
 
-        if ($itemName === '') {
+        if ($itemName !== '') {
+            $threshold = $this->itemSimilarityThreshold();
+            $rows = DB::table('expenses')
+                ->where('amount', $amount)
+                ->whereDate('spent_on', $tanggal)
+                ->whereNull('deleted_at')
+                ->orderByDesc('id')
+                ->get($columns);
+
+            $matches = $rows->filter(function (object $row) use ($itemName, $threshold, $ctx): bool {
+                if ($this->isSameContentHash($ctx, $row->parse_result_id)) {
+                    return false;
+                }
+
+                $other = is_string($row->item_name) ? $this->normalizeItem($row->item_name) : '';
+
+                if ($other === '') {
+                    return false;
+                }
+
+                return $this->similarity($itemName, $other) >= $threshold;
+            })->values();
+
+            if ($matches->isNotEmpty()) {
+                $candidate = $matches->first();
+                $otherCodes = $matches->slice(1)->pluck('code')->map('strval')->values()->all();
+                $old = $this->expenseSnapshot($candidate);
+                $kind = $this->versions->wasManuallyEdited(EntryType::Expense, (int) $candidate->id) ? 'K2' : 'K1';
+
+                return new ConflictDetection(
+                    kind: $kind,
+                    reason: 'bentrok',
+                    entryType: EntryType::Expense->value,
+                    candidateId: (int) $candidate->id,
+                    proposed: [
+                        'jenis' => 'pengeluaran',
+                        'entry_type' => EntryType::Expense->value,
+                        'candidate_id' => (int) $candidate->id,
+                        'candidate_code' => (string) $candidate->code,
+                        'other_codes' => $otherCodes,
+                        'old' => $old,
+                        'new' => $draft,
+                    ],
+                );
+            }
+        }
+
+        return $this->detectExpenseDuplicate($draft, $tanggal, $amount, $columns, $ctx);
+    }
+
+    /**
+     * @param  array<string, mixed>  $draft
+     * @param  list<string>  $columns
+     */
+    private function detectExpenseDuplicate(
+        array $draft,
+        string $tanggal,
+        int $amount,
+        array $columns,
+        ConversationContext $ctx,
+    ): ?ConflictDetection {
+        $categoryId = $this->resolveCategoryId($draft['category'] ?? null);
+
+        if ($categoryId === null) {
             return null;
         }
 
-        $threshold = $this->itemSimilarityThreshold();
-        $rows = DB::table('expenses')
+        $windowDays = $this->k6WindowDays();
+        $baseDate = CarbonImmutable::parse($tanggal, 'Asia/Jakarta');
+        $from = $baseDate->subDays($windowDays)->toDateString();
+        $to = $baseDate->addDays($windowDays)->toDateString();
+
+        $matches = DB::table('expenses')
             ->where('amount', $amount)
-            ->whereDate('spent_on', $tanggal)
+            ->where('category_id', $categoryId)
             ->whereNull('deleted_at')
+            ->whereBetween('spent_on', [$from, $to])
             ->orderByDesc('id')
-            ->get([
-                'id',
-                'code',
-                'category_id',
-                'client_id',
-                'schedule_id',
-                'amount',
-                'spent_on',
-                'item_name',
-                'supplier',
-                'notes',
-                'paid_on',
-                'status',
-                'parse_result_id',
-            ]);
-
-        $matches = $rows->filter(function (object $row) use ($itemName, $threshold, $ctx): bool {
-            if ($this->isSameContentHash($ctx, $row->parse_result_id)) {
-                return false;
-            }
-
-            $other = is_string($row->item_name) ? $this->normalizeItem($row->item_name) : '';
-
-            if ($other === '') {
-                return false;
-            }
-
-            return $this->similarity($itemName, $other) >= $threshold;
-        })->values();
+            ->get($columns)
+            ->filter(fn (object $row): bool => ! $this->isSameContentHash($ctx, $row->parse_result_id))
+            ->values();
 
         if ($matches->isEmpty()) {
             return null;
@@ -172,11 +229,9 @@ final class SimilarityDetector implements SimilarityDetectorContract
 
         $candidate = $matches->first();
         $otherCodes = $matches->slice(1)->pluck('code')->map('strval')->values()->all();
-        $old = $this->expenseSnapshot($candidate);
-        $kind = $this->versions->wasManuallyEdited(EntryType::Expense, (int) $candidate->id) ? 'K2' : 'K1';
 
         return new ConflictDetection(
-            kind: $kind,
+            kind: 'K6',
             reason: 'bentrok',
             entryType: EntryType::Expense->value,
             candidateId: (int) $candidate->id,
@@ -186,10 +241,37 @@ final class SimilarityDetector implements SimilarityDetectorContract
                 'candidate_id' => (int) $candidate->id,
                 'candidate_code' => (string) $candidate->code,
                 'other_codes' => $otherCodes,
-                'old' => $old,
+                'window_days' => $windowDays,
+                'old' => $this->expenseSnapshot($candidate),
                 'new' => $draft,
             ],
         );
+    }
+
+    private function resolveCategoryId(mixed $value): ?int
+    {
+        $requested = mb_strtolower(trim((string) ($value ?? '')));
+        $aliases = ['material' => 'material instalasi'];
+        $target = $aliases[$requested] ?? $requested;
+        $categories = DB::table('expense_categories')->where('is_active', true)->get(['id', 'name']);
+        $byName = [];
+
+        foreach ($categories as $category) {
+            $byName[mb_strtolower(trim((string) $category->name))] = (int) $category->id;
+        }
+
+        return $byName[$target] ?? $byName['lain-lain'] ?? null;
+    }
+
+    private function k6WindowDays(): int
+    {
+        $criteria = Settings::get('conflict.criteria.K6');
+
+        if (! is_array($criteria) || ! isset($criteria['window_days']) || ! is_int($criteria['window_days'])) {
+            return 1;
+        }
+
+        return max(0, (int) $criteria['window_days']);
     }
 
     private function isSameContentHash(ConversationContext $ctx, mixed $parseResultId): bool

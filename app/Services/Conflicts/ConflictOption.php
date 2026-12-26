@@ -16,12 +16,32 @@ final class ConflictOption
 
     public const K1_BUTTON_ABAIKAN = 'abaikan';
 
+    public const K6_SIMPAN = 'A';
+
+    public const K6_ABAIKAN = 'B';
+
+    public const K6_TOLAK = 'C';
+
+    public const K6_BUTTON_SIMPAN = 'simpan';
+
+    public const K6_BUTTON_ABAIKAN = 'abaikan';
+
     public static function k1ActionFromButton(string $option): ?string
     {
         return match (strtolower(trim($option))) {
             self::K1_BUTTON_UBAH => self::K1_UBAH,
             self::K1_BUTTON_TAMBAH => self::K1_TAMBAH,
             self::K1_BUTTON_ABAIKAN => self::K1_ABAIKAN,
+            default => null,
+        };
+    }
+
+    public static function k6ActionFromButton(string $option): ?string
+    {
+        return match (strtolower(trim($option))) {
+            self::K6_BUTTON_SIMPAN => self::K6_SIMPAN,
+            self::K6_BUTTON_ABAIKAN => self::K6_ABAIKAN,
+            'tolak' => self::K6_TOLAK,
             default => null,
         };
     }

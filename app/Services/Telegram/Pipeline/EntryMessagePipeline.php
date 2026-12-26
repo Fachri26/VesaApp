@@ -256,6 +256,13 @@ final class EntryMessagePipeline implements MessagePipeline
             return;
         }
 
+        if ($decision->outcome === Decision::OUTCOME_TANYA && $decision->kind === ConflictKind::K6->value
+            && $decision->conflict instanceof ConflictDetection) {
+            $this->handleK6($message, $decision, $parseResultId);
+
+            return;
+        }
+
         if ($decision->outcome === Decision::OUTCOME_TANYA) {
             $this->confirmations->open(
                 (int) $message->telegram_id,
@@ -420,6 +427,96 @@ final class EntryMessagePipeline implements MessagePipeline
             $actor,
         );
 
+        $this->reply($message, $reply);
+    }
+
+    private function handleK6(IncomingMessage $message, Decision $decision, int $parseResultId): void
+    {
+        $conflict = $decision->conflict;
+        $draft = is_array($decision->entryDraft) ? $decision->entryDraft : [];
+        $candidateId = (int) ($conflict?->candidateId ?? 0);
+        $proposed = $conflict !== null ? $conflict->proposed : [];
+        $proposed['new'] = $draft;
+        $proposed['jenis'] = $proposed['jenis'] ?? ($draft['jenis'] ?? 'pengeluaran');
+        $proposed['entry_type'] = $proposed['entry_type'] ?? EntryType::Expense->value;
+        $proposed['candidate_id'] = $proposed['candidate_id'] ?? $candidateId;
+        $telegramId = (int) $message->telegram_id;
+        $chatId = (int) ($message->chat_id ?? $message->telegram_id);
+        $actor = (string) $telegramId;
+        $option = strtoupper((string) Settings::get('conflict.K6'));
+
+        if (! in_array($option, ['A', 'B', 'C'], true)) {
+            $option = 'A';
+        }
+
+        if ($option === 'A') {
+            $case = $this->conflicts->open(
+                ConflictKind::K6,
+                EntryType::Expense,
+                $candidateId > 0 ? $candidateId : null,
+                $proposed,
+                $parseResultId,
+                $actor,
+            );
+            $code = is_string($proposed['candidate_code'] ?? null) ? $proposed['candidate_code'] : null;
+            $this->confirmations->openK6Question(
+                $telegramId,
+                $chatId,
+                (int) $message->id,
+                (int) $case->id,
+                $code,
+                $parseResultId,
+            );
+
+            return;
+        }
+
+        if ($option === 'C') {
+            $case = $this->conflicts->open(
+                ConflictKind::K6,
+                EntryType::Expense,
+                $candidateId > 0 ? $candidateId : null,
+                $proposed,
+                $parseResultId,
+                $actor,
+            );
+            $this->conflicts->resolve((int) $case->id, ConflictOption::K6_TOLAK, $actor);
+            $this->reply($message, [
+                'text' => 'Pengeluaran ditolak otomatis karena kemungkinan ganda.',
+                'buttons' => [],
+            ]);
+
+            return;
+        }
+
+        $status = ($draft['payment_status'] ?? null) === 'belum' ? 'belum_dibayar' : 'sudah_dibayar';
+
+        try {
+            $expense = $this->expenses->createFromBot(
+                ExpenseDraft::fromArray($draft),
+                $status,
+                'bot',
+                $parseResultId,
+                $actor,
+            );
+        } catch (InvalidArgumentException $exception) {
+            throw new PermanentProcessingException('pengeluaran_tidak_valid', $exception);
+        }
+
+        $proposed['saved_new_entry_id'] = (int) $expense->getKey();
+        $proposed['result_entry_id'] = (int) $expense->getKey();
+        $proposed['result_code'] = (string) $expense->getAttribute('code');
+        $this->conflicts->open(
+            ConflictKind::K6,
+            EntryType::Expense,
+            (int) $expense->getKey(),
+            $proposed,
+            $parseResultId,
+            $actor,
+        );
+
+        $reply = $this->expenseReplies->format($expense);
+        $reply['text'] = trim((string) $reply['text']).' Ditandai kemungkinan ganda untuk ditinjau admin.';
         $this->reply($message, $reply);
     }
 
