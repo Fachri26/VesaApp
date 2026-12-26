@@ -221,6 +221,22 @@ class DecisionEngineTest extends TestCase
         $this->assertStringContainsString('Rp1.500.000', $decision->questions[0]->text);
     }
 
+    public function test_expense_without_client_saves_without_client_reference(): void
+    {
+        $entry = $this->expenseEntry([
+            'klien' => ['placeholder' => null, 'nama_mentah' => null],
+            'nominal' => ['teks' => '150rb', 'bubble_index' => 0],
+            'status_bayar' => 'belum',
+        ]);
+
+        $decision = $this->engine->decide(ParsedEntry::single($entry), $this->ctx());
+
+        $this->assertSame(Decision::OUTCOME_SIMPAN_LANGSUNG, $decision->outcome);
+        $this->assertSame(150000, $decision->entryDraft['amount']);
+        $this->assertNull($decision->entryDraft['client_id']);
+        $this->assertSame('belum', $decision->entryDraft['payment_status']);
+    }
+
     public function test_headerless_clear_expense_from_technician_saves_but_client_role_asks(): void
     {
         $this->client('Bu Contoh');

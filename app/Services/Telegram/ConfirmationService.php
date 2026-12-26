@@ -6,7 +6,10 @@ use App\Enums\ConfirmationState;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\IncomingMessage;
 use App\Models\PendingConfirmation;
+use App\Services\Bot\ExpenseReplyFormatter;
 use App\Services\Bot\ScheduleReplyFormatter;
+use App\Services\Expenses\ExpenseDraft;
+use App\Services\Expenses\ExpenseWriter;
 use App\Services\Messaging\Outbox;
 use App\Services\Parser\Decision\Decision;
 use App\Services\Parser\Decision\EntryDraft;
@@ -52,6 +55,8 @@ final class ConfirmationService
         private readonly ScheduleWriter $schedules,
         private readonly ScheduleReplyFormatter $replies,
         private readonly Outbox $outbox,
+        private readonly ExpenseWriter $expenses,
+        private readonly ExpenseReplyFormatter $expenseReplies,
     ) {}
 
     public function open(
@@ -162,7 +167,7 @@ final class ConfirmationService
                     return self::RESULT_APPROVED;
                 }
 
-                if (! $this->canMaterialize($payload)) {
+                if (! $this->canMaterialize($payload, true)) {
                     return self::RESULT_UNSUPPORTED;
                 }
 
@@ -283,7 +288,7 @@ final class ConfirmationService
 
             $payload = $this->decodePayload($locked->payload);
 
-            if ($isApproval && ! $this->isLongMessage($payload) && ! $this->canMaterialize($payload)) {
+            if ($isApproval && ! $this->isLongMessage($payload) && ! $this->canMaterialize($payload, true)) {
                 return false;
             }
 
@@ -380,13 +385,16 @@ final class ConfirmationService
             $now = CarbonImmutable::now('UTC');
             $this->closeRow($row, ConfirmationState::Dipindahkan, $now);
             $payload = $this->decodePayload($row->payload);
-            $this->materialize(
-                $payload,
-                (int) $row->telegram_id,
-                'menunggu_konfirmasi',
-                'system',
-                $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
-            );
+
+            if ($this->canMaterialize($payload)) {
+                $this->materialize(
+                    $payload,
+                    (int) $row->telegram_id,
+                    'menunggu_konfirmasi',
+                    'system',
+                    $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
+                );
+            }
 
             $this->outbox->enqueue(
                 "confirm:{$row->id}:superseded",
@@ -510,7 +518,7 @@ final class ConfirmationService
     /**
      * @param  array<string, mixed>  $payload
      */
-    private function canMaterialize(array $payload): bool
+    private function canMaterialize(array $payload, bool $strict = false): bool
     {
         $entry = $payload['entry'] ?? null;
 
@@ -519,6 +527,32 @@ final class ConfirmationService
         }
 
         $jenis = $entry['jenis'] ?? $payload['jenis'] ?? null;
+
+        if ($jenis === 'pengeluaran') {
+            $amount = $entry['amount'] ?? null;
+
+            if (! is_int($amount) || $amount <= 0) {
+                return false;
+            }
+
+            $category = mb_strtolower(trim((string) ($entry['category'] ?? '')));
+            $itemName = trim((string) ($entry['item_name'] ?? $entry['nama_barang'] ?? ''));
+
+            if ($category === 'sparepart' && $itemName === '') {
+                return false;
+            }
+
+            if ($strict) {
+                $reasons = is_array($payload['reasons'] ?? null) ? $payload['reasons'] : [];
+
+                if (in_array('klien_tidak_dikenal', $reasons, true)
+                    || in_array('klien_banyak', $reasons, true)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         if ($jenis !== 'jadwal') {
             return false;
@@ -533,6 +567,12 @@ final class ConfirmationService
     private function approvalStatus(array $payload): string
     {
         $entry = is_array($payload['entry'] ?? null) ? $payload['entry'] : [];
+        $jenis = $entry['jenis'] ?? $payload['jenis'] ?? null;
+
+        if ($jenis === 'pengeluaran') {
+            return ($entry['payment_status'] ?? null) === 'belum' ? 'belum_dibayar' : 'sudah_dibayar';
+        }
+
         $status = $entry['status'] ?? null;
 
         if (in_array($status, ['terjadwal', 'tentatif'], true)) {
@@ -562,6 +602,29 @@ final class ConfirmationService
         }
 
         $jenis = $entry['jenis'] ?? $payload['jenis'] ?? null;
+
+        if ($jenis === 'pengeluaran') {
+            $amount = $entry['amount'] ?? null;
+
+            if (! is_int($amount) || $amount <= 0) {
+                return null;
+            }
+
+            $actor = $source === 'bot' ? (string) $telegramId : 'system';
+            $expense = $this->expenses->createFromBot(
+                ExpenseDraft::fromArray($entry),
+                $status,
+                $source,
+                $parseResultId,
+                $actor,
+            );
+
+            return [
+                'jenis' => 'pengeluaran',
+                'expense' => $expense,
+                'reply' => $this->expenseReplies->format($expense),
+            ];
+        }
 
         if ($jenis !== 'jadwal') {
             return null;
@@ -685,13 +748,16 @@ final class ConfirmationService
     {
         $this->closeRow($row, ConfirmationState::Kedaluwarsa, $now);
         $payload = $this->decodePayload($row->payload);
-        $this->materialize(
-            $payload,
-            (int) $row->telegram_id,
-            'menunggu_konfirmasi',
-            'system',
-            $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
-        );
+
+        if ($this->canMaterialize($payload)) {
+            $this->materialize(
+                $payload,
+                (int) $row->telegram_id,
+                'menunggu_konfirmasi',
+                'system',
+                $row->parse_result_id !== null ? (int) $row->parse_result_id : null,
+            );
+        }
     }
 
     /**

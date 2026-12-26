@@ -4,10 +4,12 @@ namespace App\Jobs;
 
 use App\Enums\MessageStatus;
 use App\Models\IncomingMessage;
+use App\Services\Bot\ExpenseCallbackHandler;
 use App\Services\Bot\ScheduleCallbackHandler;
 use App\Services\Messaging\Outbox;
 use App\Services\Telegram\ConfirmationCallback;
 use App\Services\Telegram\ConfirmationService;
+use App\Services\Telegram\ExpenseCallback;
 use App\Services\Telegram\ScheduleCallback;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -35,10 +37,12 @@ class ProcessCallbackQuery implements ShouldQueue
         ConfirmationService $confirmations,
         Outbox $outbox,
         ?ScheduleCallbackHandler $scheduleCallbacks = null,
+        ?ExpenseCallbackHandler $expenseCallbacks = null,
     ): void {
         $scheduleCallbacks ??= app(ScheduleCallbackHandler::class);
+        $expenseCallbacks ??= app(ExpenseCallbackHandler::class);
 
-        DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks): void {
+        DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks, $expenseCallbacks): void {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
             $message = IncomingMessage::query()
                 ->whereKey($this->messageId)
@@ -61,11 +65,18 @@ class ProcessCallbackQuery implements ShouldQueue
                 $scheduleCallback = false;
             }
 
+            try {
+                $expenseCallback = ExpenseCallback::parse($data);
+            } catch (InvalidArgumentException) {
+                $expenseCallback = false;
+            }
+
             if ($scheduleCallback instanceof ScheduleCallback) {
                 $text = $scheduleCallbacks->handle($message, $scheduleCallback);
                 $this->answer($message, $outbox, $text);
-            } elseif (is_string($data) && str_starts_with($data, 'p:')) {
-                $this->answer($message, $outbox, ConfirmationService::STALE_TEXT);
+            } elseif ($expenseCallback instanceof ExpenseCallback) {
+                $text = $expenseCallbacks->handle($message, $expenseCallback);
+                $this->answer($message, $outbox, $text);
             } else {
                 try {
                     $callback = ConfirmationCallback::parse($data);

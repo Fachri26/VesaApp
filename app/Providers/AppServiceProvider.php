@@ -23,8 +23,8 @@ use App\Services\Messaging\Telegram\TelegramBotFactory;
 use App\Services\Messaging\Telegram\TelegramChannel;
 use App\Services\Parser\Ai\AiParser;
 use App\Services\Parser\Ai\GeminiParser;
+use App\Services\Telegram\Pipeline\EntryMessagePipeline;
 use App\Services\Telegram\Pipeline\MessagePipeline;
-use App\Services\Telegram\Pipeline\NullMessagePipeline;
 use App\Support\TelegramMode;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -49,7 +49,7 @@ class AppServiceProvider extends ServiceProvider
             (string) config('services.telegram.bot_token'),
         ));
 
-        $this->app->bind(MessagePipeline::class, NullMessagePipeline::class);
+        $this->app->bind(MessagePipeline::class, EntryMessagePipeline::class);
         $this->app->bind(DocumentPdfRenderer::class, DompdfRenderer::class);
 
         $this->app->bind(AiParser::class, function ($app) {
