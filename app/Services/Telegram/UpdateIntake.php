@@ -6,6 +6,7 @@ use App\Jobs\ProcessCallbackQuery;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\IncomingMessage;
 use App\Models\TelegramUser;
+use App\Services\Conflicts\Detection\ContentHash;
 use App\Support\Wib;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -80,7 +81,7 @@ final class UpdateIntake
                 'callback_data' => $parsed['callback_data'],
                 'callback_query_id' => $parsed['callback_query_id'],
                 'raw_text' => $rawText,
-                'content_hash' => $rawText !== null ? hash('sha256', $rawText) : null,
+                'content_hash' => $rawText !== null ? ContentHash::hash($rawText) : null,
                 'status' => 'menunggu',
                 'attempts' => 0,
                 'available_at' => $now,

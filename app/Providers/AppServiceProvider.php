@@ -13,7 +13,10 @@ use App\Policies\ReceiptPolicy;
 use App\Policies\SettingsPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Conflicts\Handlers\K11Handler;
+use App\Services\Conflicts\Handlers\K1Handler;
 use App\Services\Conflicts\Handlers\K5Handler;
+use App\Services\Conflicts\Handlers\K6Handler;
+use App\Services\Conflicts\Handlers\K7Handler;
 use App\Services\Conflicts\Handlers\K8Handler;
 use App\Services\Conflicts\Handlers\K9Handler;
 use App\Services\Documents\Pdf\DocumentPdfRenderer;
@@ -75,8 +78,11 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Payment::class, PaymentPolicy::class);
         Gate::policy('receipt', ReceiptPolicy::class);
 
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K1Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K5Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K11Handler::class));
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K6Handler::class));
+        $this->app->make(ConflictRegistry::class)->register($this->app->make(K7Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K8Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K9Handler::class));
 

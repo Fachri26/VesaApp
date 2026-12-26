@@ -24,6 +24,7 @@ final readonly class Decision
         public array $reasons,
         public ?string $message = null,
         public ?string $kind = null,
+        public ?ConflictDetection $conflict = null,
     ) {}
 
     public function isDirectSave(): bool
