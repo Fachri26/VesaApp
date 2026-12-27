@@ -42,6 +42,19 @@ describe('Button dan IconButton', () => {
         expect(screen.getByRole('button', { name: 'Batalkan invoice' }).className).toContain('bg-danger-solid');
     });
 
+    it('memakai bentuk pil, gradasi primary, dan varian emphasis', () => {
+        const { rerender } = render(<Button>Simpan</Button>);
+        const primary = screen.getByRole('button', { name: 'Simpan' });
+        expect(primary.className).toContain('rounded-pill');
+        expect(primary.className).toContain('from-primary');
+        expect(primary.className).toContain('to-primary-deep');
+
+        rerender(<Button variant="emphasis">Konfirmasi</Button>);
+        const emphasis = screen.getByRole('button', { name: 'Konfirmasi' });
+        expect(emphasis.className).toContain('bg-accent-soft');
+        expect(emphasis.className).toContain('text-accent-strong');
+    });
+
     it('IconButton memiliki label aksesibel dan ukuran 44px', () => {
         render(
             <IconButton label="Tutup" onClick={() => undefined}>

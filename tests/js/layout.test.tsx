@@ -45,10 +45,10 @@ describe('AppLayout', () => {
         );
 
         const nav = screen.getByRole('complementary', { name: 'Navigasi utama' });
-        expect(nav.className).toContain('w-60');
-        expect(nav.className).toContain('bg-surface');
+        expect(nav.className).toContain('w-[252px]');
+        expect(nav.className).toContain('bg-panel');
         expect(nav.className).toContain('hidden');
-        expect(nav.className).toContain('md:flex');
+        expect(nav.className).toContain('lg:flex');
 
         const links = Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href'));
         expect(links).toEqual([
@@ -67,7 +67,8 @@ describe('AppLayout', () => {
 
         const active = screen.getByRole('link', { name: 'Beranda' });
         expect(active).toHaveAttribute('aria-current', 'page');
-        expect(active.className).toContain('bg-primary-soft');
+        expect(active.className).toContain('bg-accent-soft');
+        expect(active.className).toContain('text-primary-deep');
 
         const main = screen.getByRole('main');
         expect(main.className).toContain('p-4');
@@ -167,7 +168,10 @@ describe('AuthLayout', () => {
         expect(main.className).toContain('items-center');
         expect(main.className).toContain('justify-center');
         expect(screen.getByText('VesaApp')).toBeInTheDocument();
-        expect(container.querySelector('section')?.className).toContain('max-w-sm');
+        const section = container.querySelector('section');
+        expect(section?.className).toContain('max-w-[420px]');
+        expect(section?.className).toContain('shrink-0');
+        expect(section?.className).toContain('rounded-card');
         expect(screen.getByRole('button', { name: 'Masuk dengan Google' })).toBeInTheDocument();
     });
 });
