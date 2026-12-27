@@ -11,7 +11,7 @@ Catatan progres aktual berdasarkan kode dan commit, bukan kolom `Status:` di `do
 Catatan:
 - T-031 dan T-032 sudah selesai (`37e6bf2`, `54fafda`); `EntryMessagePipeline` sudah terpasang, `NullMessagePipeline` tidak dipakai.
 - T-035 dan T-036 sudah selesai.
-- T-037 selesai di branch `feat/T-037-perlu-ditinjau`: halaman `/perlu-ditinjau` dengan empat tab, badge `nav.reviewCount` dihitung ulang per request, aksi Konfirmasi/Ubah/Hapus/Proses ulang/Abaikan, perbandingan bentrok (K2 memakai `ReplayComparison`), hitung mundur retensi pesan gagal, audit + `expectedVersion`, dan tes fitur/JS. Verifikasi: PHPUnit penuh 589 tes/8099 asersi lulus, `npm test` 73 tes lulus, `npm run build` lulus, `pint --test` lulus. Catatan lingkungan: ekstensi `pdo_pgsql`/`pgsql`/`gd` perlu diaktifkan lewat scan ini lokal agar proses anak tes konkurensi dan render PDF ikut memuatnya.
+- T-037 selesai di branch `feat/T-037-perlu-ditinjau`: halaman `/perlu-ditinjau` dengan empat tab, badge `nav.reviewCount` dihitung ulang per request, aksi Konfirmasi/Ubah/Hapus/Proses ulang/Abaikan, perbandingan bentrok (K2 memakai `ReplayComparison`), hitung mundur retensi pesan gagal, audit + `expectedVersion`, dan tes fitur/JS. Verifikasi: PHPUnit penuh 589 tes/8099 asersi lulus, `npm test` 73 tes lulus, `npm run build` lulus, `pint --test` lulus. Catatan lingkungan: ekstensi `pdo_pgsql`/`pgsql`/`gd` perlu diaktifkan lewat scan ini lokal agar proses anak tes konkurensi dan render PDF ikut memuatnya. Tindak lanjut tes: `ReviewTest.php` kini membekukan waktu eksplisit dengan `Carbon::setTestNow` pada tes sisa hari dan memastikan permintaan Proses ulang setelah Abaikan ditolak tanpa membuat entri; 10 tes/239 asersi lulus dan `pint --test` lulus.
 
 ## Belum dikerjakan (10 task)
 

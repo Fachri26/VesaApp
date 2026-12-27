@@ -13,7 +13,9 @@ use App\Models\User;
 use App\Services\Conflicts\ConflictCaseService;
 use App\Services\Settings\Settings;
 use App\Support\Wib;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Tests\Feature\Replay\ReplayTestHelpers;
 use Tests\TestCase;
@@ -224,6 +226,8 @@ class ReviewTest extends TestCase
 
     public function test_pesan_gagal_menampilkan_sisa_hari_dan_abaikan_menghapus_pesan_asli(): void
     {
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-24 10:00:00', 'Asia/Jakarta'));
+
         $admin = $this->admin();
         $receivedAt = now('UTC')->subDays(25);
         $failed = $this->failedMessage('Pesan asli rahasia', [
@@ -272,6 +276,20 @@ class ReviewTest extends TestCase
                     ->where('nav.reviewCount', 0);
                 $this->assertCount(0, $page->toArray()['props']['rows']);
             });
+
+        $schedulesBefore = Schedule::withTrashed()->count();
+        $expensesBefore = Expense::withTrashed()->count();
+
+        $this->actingAs($admin)
+            ->from('/perlu-ditinjau?tab=pesan_gagal')
+            ->post("/perlu-ditinjau/pesan/{$failed->id}/proses-ulang", [])
+            ->assertRedirect('/perlu-ditinjau?tab=pesan_gagal')
+            ->assertSessionHas('error', 'pesan asli sudah dihapus; ubah manual');
+
+        $this->assertSame($schedulesBefore, Schedule::withTrashed()->count());
+        $this->assertSame($expensesBefore, Expense::withTrashed()->count());
+        $this->assertSame('dilewati', $fresh->fresh()->status->value);
+        $this->assertNull($fresh->fresh()->raw_text);
     }
 
     public function test_pesan_gagal_tanpa_raw_text_menonaktifkan_proses_ulang_dengan_alasan(): void
