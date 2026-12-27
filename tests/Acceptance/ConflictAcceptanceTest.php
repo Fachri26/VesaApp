@@ -8,6 +8,7 @@ use App\Models\Schedule;
 use App\Services\Audit\EntryWriter;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Conflicts\ConflictCaseService;
+use App\Services\Settings\Settings;
 use App\Support\Wib;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
@@ -277,6 +278,163 @@ class ConflictAcceptanceTest extends AcceptanceTestCase
         $reply = $this->outboundPayload("entry:{$duplicate->update_id}:reply");
         $this->assertStringContainsString('Sudah tercatat sebagai', (string) ($reply['text'] ?? ''));
         $this->assertStringContainsString((string) $expense->code, (string) ($reply['text'] ?? ''));
+    }
+
+    public function test_k4_belum_teruji(): void
+    {
+        $this->markTestIncomplete('K4 (tabrakan jadwal) belum diuji khusus di sini; deteksi K4 tercakup pengujian lain.');
+    }
+
+    public function test_k8_kelebihan_bayar_lewat_web_menolak_default_lalu_menyelesaikan_kasus(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindRenderer();
+        $this->flushRouteControllers();
+
+        $admin = $this->admin();
+        [$client, $contact] = $this->clientWithContact('Bu Contoh');
+        $invoice = $this->createInvoiceDraft($admin, $client, $contact);
+        $this->finalizeInvoice($invoice, $admin);
+        $invoice->refresh();
+
+        $rejected = $this->postPayment($admin, $invoice, ['amount' => '99999999']);
+        $rejected->assertSessionHasErrors('overpayment');
+        $this->assertSame(0, DB::table('payments')->count());
+        $this->assertSame(0, DB::table('conflict_cases')->count());
+
+        Settings::set('conflict.K8', 'C', 'admin');
+
+        $saved = $this->postPayment($admin, $invoice, ['amount' => '99999999']);
+        $saved->assertRedirect();
+        $saved->assertSessionHas('status', 'Pembayaran melebihi sisa tagihan disimpan untuk ditinjau.');
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K8', $case->kind);
+        $this->assertSame('payment', $case->entry_type);
+        $this->assertNull($case->entry_id);
+        $this->assertNull($case->resolved_at);
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K8', $opened['kind']);
+
+        $resolved = $this->actingAs($admin)->post("/perlu-ditinjau/bentrok/{$case->id}/selesaikan", [
+            'option' => 'A',
+        ]);
+        $resolved->assertRedirect();
+        $resolved->assertSessionHas('status', 'Kasus bentrok diselesaikan.');
+
+        $caseRow = DB::table('conflict_cases')->where('id', $case->id)->first();
+        $this->assertSame('A', $caseRow->chosen_option);
+        $this->assertNotNull($caseRow->resolved_at);
+
+        $payment = DB::table('payments')->orderByDesc('id')->first();
+        $this->assertNotNull($payment);
+        $this->assertSame(99_999_999, (int) $payment->amount);
+        $this->assertSame((int) $caseRow->entry_id, (int) $payment->id);
+
+        $closed = $this->auditRow('conflict_resolved');
+        $this->assertSame('K8', $closed['kind']);
+        $this->assertSame('A', $closed['chosen_option']);
+    }
+
+    public function test_k9_pembayaran_mirip_lewat_web_menolak_default_lalu_menyelesaikan_kasus(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindRenderer();
+        $this->flushRouteControllers();
+
+        $admin = $this->admin();
+        [$client, $contact] = $this->clientWithContact('Bu Contoh');
+        $invoice = $this->createInvoiceDraft($admin, $client, $contact);
+        $this->finalizeInvoice($invoice, $admin);
+        $invoice->refresh();
+
+        $first = $this->postPayment($admin, $invoice, ['amount' => '50000', 'method' => 'transfer']);
+        $first->assertRedirect();
+        $this->assertSame(1, DB::table('payments')->count());
+        $firstId = (int) DB::table('payments')->orderByDesc('id')->value('id');
+
+        $rejected = $this->postPayment($admin, $invoice, ['amount' => '50000', 'method' => 'transfer']);
+        $rejected->assertSessionHasErrors('similar');
+        $this->assertSame(1, DB::table('payments')->count());
+
+        Settings::set('conflict.K9', 'B', 'admin');
+
+        $second = $this->postPayment($admin, $invoice, ['amount' => '50000', 'method' => 'transfer']);
+        $second->assertRedirect();
+        $this->assertSame(2, DB::table('payments')->count());
+        $secondId = (int) DB::table('payments')->orderByDesc('id')->value('id');
+        $this->assertNotSame($firstId, $secondId);
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K9', $case->kind);
+        $this->assertSame('payment', $case->entry_type);
+        $this->assertNull($case->resolved_at);
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K9', $opened['kind']);
+
+        $resolved = $this->actingAs($admin)->post("/perlu-ditinjau/bentrok/{$case->id}/selesaikan", [
+            'option' => 'B',
+        ]);
+        $resolved->assertRedirect();
+        $resolved->assertSessionHas('status', 'Kasus bentrok diselesaikan.');
+
+        $caseRow = DB::table('conflict_cases')->where('id', $case->id)->first();
+        $this->assertSame('B', $caseRow->chosen_option);
+        $this->assertNotNull($caseRow->resolved_at);
+        $this->assertSame(1, DB::table('payments')->where('reversal_of_id', $secondId)->count());
+        $this->assertSame(0, DB::table('payments')->where('reversal_of_id', $firstId)->count());
+
+        $closed = $this->auditRow('conflict_resolved');
+        $this->assertSame('K9', $closed['kind']);
+        $this->assertSame('B', $closed['chosen_option']);
+    }
+
+    public function test_k11_buka_kunci_dan_ganti_dokumen_lewat_web_tercatat_di_audit(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindRenderer();
+        $this->flushRouteControllers();
+
+        $admin = $this->admin();
+        [$client, $contact] = $this->clientWithContact('Bu Contoh');
+
+        $locked = $this->createInvoiceDraft($admin, $client, $contact);
+        $this->finalizeInvoice($locked, $admin);
+        $locked->refresh();
+
+        $unlock = $this->actingAs($admin)->post("/dokumen/{$locked->id}/buka-kunci", [
+            'reason' => 'Alasan buka kunci pengujian',
+        ]);
+        $unlock->assertRedirect("/dokumen/{$locked->id}");
+        $unlock->assertSessionHas('status', 'Kunci dokumen dibuka.');
+        $this->assertNotNull(DB::table('documents')->where('id', $locked->id)->value('unlocked_at'));
+
+        $replaced = $this->createInvoiceDraft($admin, $client, $contact);
+        $this->finalizeInvoice($replaced, $admin);
+        $replaced->refresh();
+
+        $before = (int) DB::table('documents')->max('id');
+        $replace = $this->actingAs($admin)->post("/dokumen/{$replaced->id}/ganti-baru", [
+            'reason' => 'Alasan ganti dokumen pengujian',
+        ]);
+        $replace->assertRedirect();
+        $replace->assertSessionHas('status', 'Dokumen baru dibuat sebagai Draft. Dokumen lama ditandai Dibatalkan.');
+
+        $old = DB::table('documents')->where('id', $replaced->id)->first();
+        $this->assertSame('Dibatalkan', $old->status);
+
+        $newId = (int) DB::table('documents')->max('id');
+        $this->assertGreaterThan($before, $newId);
+        $this->assertSame('Draft', DB::table('documents')->where('id', $newId)->value('status'));
+
+        $this->assertGreaterThanOrEqual(
+            1,
+            DB::table('audit_logs')->where('action', 'like', '%unlock%')->orWhere('action', 'like', '%replace%')->count()
+        );
     }
 
     /**
