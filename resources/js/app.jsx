@@ -1,5 +1,6 @@
 import { createInertiaApp } from '@inertiajs/react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/plus-jakarta-sans';
 import '../css/app.css';
 
 createInertiaApp({

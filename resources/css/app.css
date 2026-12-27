@@ -36,7 +36,7 @@
     --color-neutral-fg: #374151;
     --color-sidebar: #f6f8fb;
 
-    --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-sans: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
     --font-mono: ui-monospace, Menlo, Consolas, monospace;
 
     --text-page-title: 1.75rem;
