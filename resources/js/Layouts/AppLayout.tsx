@@ -13,7 +13,7 @@ interface MenuItem {
 export const MENU_ITEMS: MenuItem[] = [
     { label: 'Beranda', href: '/beranda' },
     { label: 'Jadwal', href: '/jadwal' },
-    { label: 'Perlu ditinjau', href: null, badgeKey: 'reviewCount' },
+    { label: 'Perlu ditinjau', href: '/perlu-ditinjau', badgeKey: 'reviewCount' },
     { label: 'Pengeluaran', href: '/pengeluaran' },
     { label: 'Klien', href: '/klien' },
     { label: 'Dokumen', href: '/dokumen' },

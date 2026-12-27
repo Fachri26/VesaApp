@@ -7,7 +7,6 @@ use App\Http\Controllers\Web\BusinessProfileController;
 use App\Http\Controllers\Web\ClientContactController;
 use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\ClientMergeController;
-use App\Http\Controllers\Web\ConflictController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
 use App\Http\Controllers\Web\DocumentController;
@@ -18,6 +17,7 @@ use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\PaymentController;
 use App\Http\Controllers\Web\ReceiptController;
 use App\Http\Controllers\Web\ReplayController;
+use App\Http\Controllers\Web\ReviewController;
 use App\Http\Controllers\Web\ScheduleController;
 use App\Http\Controllers\Web\SettingsController;
 use Illuminate\Support\Facades\Route;
@@ -136,7 +136,31 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::post('/kontak/{contact}/alias', [ContactAliasController::class, 'store'])->name('contacts.aliases.store');
     Route::delete('/kontak/{contact}/alias/{alias}', [ContactAliasController::class, 'destroy'])->name('contacts.aliases.destroy');
 
-    Route::post('/perlu-ditinjau/bentrok/{conflictCase}/selesaikan', [ConflictController::class, 'resolve'])
+    Route::get('/perlu-ditinjau', [ReviewController::class, 'index'])->name('review.index');
+    Route::post('/perlu-ditinjau/konfirmasi/{type}/{id}', [ReviewController::class, 'confirm'])
+        ->whereIn('type', ['schedule', 'expense'])
+        ->whereNumber('id')
+        ->middleware('throttle:replay')
+        ->name('review.confirm');
+    Route::post('/perlu-ditinjau/pesan/{messageId}/proses-ulang', [ReviewController::class, 'replay'])
+        ->whereNumber('messageId')
+        ->middleware('throttle:replay')
+        ->name('review.replay');
+    Route::post('/perlu-ditinjau/pesan/{messageId}/abaikan', [ReviewController::class, 'ignoreMessage'])
+        ->whereNumber('messageId')
+        ->middleware('throttle:replay')
+        ->name('review.ignore');
+    Route::put('/perlu-ditinjau/{type}/{id}', [ReviewController::class, 'update'])
+        ->whereIn('type', ['schedule', 'expense'])
+        ->whereNumber('id')
+        ->middleware('throttle:replay')
+        ->name('review.update');
+    Route::delete('/perlu-ditinjau/{type}/{id}', [ReviewController::class, 'destroy'])
+        ->whereIn('type', ['schedule', 'expense'])
+        ->whereNumber('id')
+        ->middleware('throttle:replay')
+        ->name('review.destroy');
+    Route::post('/perlu-ditinjau/bentrok/{conflictCase}/selesaikan', [ReviewController::class, 'resolveConflict'])
         ->middleware('throttle:replay')
         ->name('conflicts.resolve');
 
