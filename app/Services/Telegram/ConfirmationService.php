@@ -4,6 +4,8 @@ namespace App\Services\Telegram;
 
 use App\Enums\ConfirmationState;
 use App\Exceptions\Conflicts\ConflictAlreadyResolvedException;
+use App\Exceptions\Replay\ReplayUnavailableException;
+use App\Exceptions\Replay\StaleReplayPreviewException;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\ConflictCase;
 use App\Models\Expense;
@@ -13,6 +15,7 @@ use App\Models\Schedule;
 use App\Services\Audit\EntryWriter;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Bot\ExpenseReplyFormatter;
+use App\Services\Bot\Handlers\ReplayCallbackHandler;
 use App\Services\Bot\ScheduleReplyFormatter;
 use App\Services\Conflicts\ConflictCaseService;
 use App\Services\Conflicts\ConflictOption;
@@ -21,6 +24,8 @@ use App\Services\Expenses\ExpenseWriter;
 use App\Services\Messaging\Outbox;
 use App\Services\Parser\Decision\Decision;
 use App\Services\Parser\Decision\EntryDraft;
+use App\Services\Replay\ReplayPreview;
+use App\Services\Replay\ReplayService;
 use App\Services\Schedules\ScheduleConflictException;
 use App\Services\Schedules\ScheduleWriter;
 use App\Services\Settings\Settings;
@@ -67,6 +72,7 @@ final class ConfirmationService
         private readonly ExpenseReplyFormatter $expenseReplies,
         private readonly ConflictCaseService $conflicts,
         private readonly EntryWriter $entries,
+        private readonly ReplayService $replay,
     ) {}
 
     public function open(
@@ -162,6 +168,86 @@ final class ConfirmationService
                 'questions' => [
                     [
                         'field' => 'k7',
+                        'text' => $text,
+                        'buttons' => array_merge(...$buttons),
+                        'priority' => 1,
+                    ],
+                ],
+                'reminded' => false,
+                'round' => 1,
+            ];
+
+            DB::table('pending_confirmations')
+                ->where('id', $id)
+                ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+
+            $this->outbox->enqueue(
+                "confirm:{$id}:question",
+                $chatId,
+                'tombol',
+                [
+                    'text' => $text."\n\n".self::NOTICE,
+                    'buttons' => $buttons,
+                ],
+                $telegramId,
+            );
+
+            return PendingConfirmation::query()->findOrFail($id);
+        });
+    }
+
+    public function openReplayPreview(
+        int $telegramId,
+        int $chatId,
+        int $pesanMasukId,
+        ReplayPreview $preview,
+        ?string $entryCode = null,
+    ): PendingConfirmation {
+        return DB::transaction(function () use ($telegramId, $chatId, $pesanMasukId, $preview, $entryCode): PendingConfirmation {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $this->supersede($telegramId);
+
+            $now = CarbonImmutable::now('UTC');
+            $id = (int) DB::table('pending_confirmations')->insertGetId([
+                'telegram_id' => $telegramId,
+                'chat_id' => $chatId,
+                'bot_message_id' => 0,
+                'pesan_masuk_id' => $pesanMasukId,
+                'parse_result_id' => $preview->parseResultId,
+                'payload' => '{}',
+                'state' => ConfirmationState::Menunggu->value,
+                'expires_at' => $preview->expiresAt,
+                'created_at' => $now,
+                'closed_at' => null,
+            ]);
+
+            $code = is_string($entryCode) && trim($entryCode) !== '' ? trim($entryCode) : null;
+            $header = $code !== null ? "Proses ulang {$code}" : 'Proses ulang';
+            $lines = $preview->diff->lines();
+            $body = $lines !== [] ? implode("\n", $lines) : 'tidak ada perubahan';
+            $text = "{$header}\n\n{$body}";
+
+            if ($preview->typeChanged) {
+                $text .= "\n\nJenis entri berubah. Pilih \"Buat entri baru\" atau \"Batalkan\".";
+                $buttons = [[
+                    ['text' => 'Buat entri baru', 'callback_data' => "c:{$id}:pilih:baru"],
+                    ['text' => 'Batalkan', 'callback_data' => "c:{$id}:batal"],
+                ]];
+            } else {
+                $buttons = [[
+                    ['text' => 'Terapkan', 'callback_data' => "c:{$id}:ya"],
+                    ['text' => 'Batalkan', 'callback_data' => "c:{$id}:batal"],
+                ]];
+            }
+
+            $payload = [
+                'jenis' => 'replay',
+                'replay' => $preview->toArray(),
+                'parse_result_id' => $preview->parseResultId,
+                'entry_code' => $code,
+                'questions' => [
+                    [
+                        'field' => 'replay',
                         'text' => $text,
                         'buttons' => array_merge(...$buttons),
                         'priority' => 1,
@@ -435,6 +521,10 @@ final class ConfirmationService
             $action = strtolower($callback->action);
             $option = $callback->option !== null ? strtolower($callback->option) : null;
 
+            if (($payload['jenis'] ?? null) === 'replay') {
+                return $this->handleReplayCallback($row, $payload, $action, $option, $message, $now);
+            }
+
             if (($payload['jenis'] ?? null) === 'k1_undo'
                 && ($action === 'batal' || ($action === 'pilih' && $option === 'batal'))) {
                 if (! $this->restoreK1Undo($payload, (int) $message->telegram_id)) {
@@ -504,6 +594,36 @@ final class ConfirmationService
                 && $action === 'pilih'
                 && in_array($option, ['a', 'b'], true)) {
                 $conflictOption = strtoupper((string) $option);
+                $effectiveMessageId = (int) $row->bot_message_id > 0
+                    ? (int) $row->bot_message_id
+                    : (int) ($message->message_id ?? 0);
+
+                if ($conflictOption === 'B' && ($payload['jenis'] ?? null) === 'k7_duplikat') {
+                    $case = ConflictCase::query()->find((int) $payload['conflict_case_id']);
+
+                    if (! $case instanceof ConflictCase || $case->resolved_at !== null) {
+                        return self::RESULT_STALE;
+                    }
+
+                    $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+                    $row->bot_message_id = $effectiveMessageId;
+                    $code = is_string($payload['entry_code'] ?? null) ? $payload['entry_code'] : null;
+
+                    try {
+                        $text = app(ReplayCallbackHandler::class)->startForK7Case($message, $case, $code);
+                    } catch (ConflictAlreadyResolvedException) {
+                        return self::RESULT_STALE;
+                    }
+
+                    $this->enqueueEditSummary(
+                        $row,
+                        ['reply' => ['text' => $text, 'buttons' => []]],
+                        self::RESULT_APPROVED,
+                        $effectiveMessageId,
+                    );
+
+                    return self::RESULT_ANSWERED;
+                }
 
                 try {
                     $this->conflicts->resolve(
@@ -517,9 +637,6 @@ final class ConfirmationService
                     return self::RESULT_UNSUPPORTED;
                 }
 
-                $effectiveMessageId = (int) $row->bot_message_id > 0
-                    ? (int) $row->bot_message_id
-                    : (int) ($message->message_id ?? 0);
                 $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
                 $code = $payload['entry_code'] ?? null;
                 $text = $conflictOption === 'A'
@@ -1303,6 +1420,102 @@ final class ConfirmationService
             ],
             $message->telegram_id,
         );
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function handleReplayCallback(
+        object $row,
+        array $payload,
+        string $action,
+        ?string $option,
+        IncomingMessage $message,
+        CarbonImmutable $now,
+    ): string {
+        $preview = ReplayPreview::tryFromArray($payload['replay'] ?? null);
+
+        if (! $preview instanceof ReplayPreview
+            || $preview->parseResultId !== (int) $row->parse_result_id
+            || (int) ($payload['parse_result_id'] ?? 0) !== $preview->parseResultId) {
+            return self::RESULT_STALE;
+        }
+
+        $effectiveMessageId = (int) $row->bot_message_id > 0
+            ? (int) $row->bot_message_id
+            : (int) ($message->message_id ?? 0);
+        $actor = (string) $message->telegram_id;
+
+        if ($action === 'batal' || ($action === 'pilih' && $option === 'batal')) {
+            $this->replay->discard($preview);
+            $this->closeRow($row, ConfirmationState::Ditolak, $now, $effectiveMessageId);
+            $row->bot_message_id = $effectiveMessageId;
+            $this->enqueueEditSummary(
+                $row,
+                ['reply' => ['text' => 'Proses ulang dibatalkan. Tidak ada perubahan.', 'buttons' => []]],
+                self::RESULT_APPROVED,
+                $effectiveMessageId,
+            );
+
+            return self::RESULT_ANSWERED;
+        }
+
+        $createNew = $action === 'pilih' && $option === 'baru';
+        $confirm = in_array($action, ['ya', 'setuju', 'simpan'], true)
+            || ($action === 'pilih' && in_array($option, ['ya', 'baru'], true));
+
+        if (! $confirm) {
+            return self::RESULT_STALE;
+        }
+
+        if ($createNew !== $preview->typeChanged) {
+            return self::RESULT_STALE;
+        }
+
+        try {
+            $result = $this->replay->apply($preview, $actor, $createNew);
+        } catch (StaleReplayPreviewException|ReplayUnavailableException $exception) {
+            $this->closeRow($row, ConfirmationState::Kedaluwarsa, $now, $effectiveMessageId);
+            $row->bot_message_id = $effectiveMessageId;
+            $this->enqueueEditSummary(
+                $row,
+                ['reply' => ['text' => $exception->getMessage(), 'buttons' => []]],
+                self::RESULT_APPROVED,
+                $effectiveMessageId,
+            );
+
+            return self::RESULT_STALE;
+        }
+
+        $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+        $row->bot_message_id = $effectiveMessageId;
+        $this->enqueueEditSummary(
+            $row,
+            ['reply' => ['text' => $this->replayResultText($result), 'buttons' => []]],
+            self::RESULT_APPROVED,
+            $effectiveMessageId,
+        );
+
+        return self::RESULT_APPROVED;
+    }
+
+    /**
+     * @param  array<string, mixed>  $result
+     */
+    private function replayResultText(array $result): string
+    {
+        $action = (string) ($result['action'] ?? '');
+        $label = (string) ($result['entry_type'] ?? '') === 'expense' ? 'Pengeluaran' : 'Jadwal';
+        $code = trim((string) ($result['entry_code'] ?? ''));
+        $codeSuffix = $code !== '' ? ' '.$code : '';
+        $version = (int) ($result['version'] ?? 0);
+
+        return match ($action) {
+            'created' => "{$label} baru{$codeSuffix} dibuat.",
+            'updated' => "{$label}{$codeSuffix} diperbarui (versi {$version}).",
+            'no_change' => 'tidak ada perubahan.',
+            default => (string) ($result['message'] ?? 'Proses ulang diproses.'),
+        };
     }
 
     /**

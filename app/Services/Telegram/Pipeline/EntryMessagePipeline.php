@@ -4,11 +4,14 @@ namespace App\Services\Telegram\Pipeline;
 
 use App\Enums\ConflictKind;
 use App\Enums\EntryType;
+use App\Exceptions\Conflicts\ConflictAlreadyResolvedException;
+use App\Models\ConflictCase;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\IncomingMessage;
 use App\Models\Schedule;
 use App\Services\Bot\ExpenseReplyFormatter;
+use App\Services\Bot\Handlers\ReplayCallbackHandler;
 use App\Services\Bot\ScheduleReplyFormatter;
 use App\Services\Conflicts\ConflictCaseService;
 use App\Services\Conflicts\ConflictOption;
@@ -219,10 +222,20 @@ final class EntryMessagePipeline implements MessagePipeline
         );
 
         if ($option === 'B') {
-            $text = $code !== null
-                ? "Sudah tercatat sebagai {$code}. Proses ulang sebagai versi baru belum tersedia."
-                : 'Sudah tercatat. Proses ulang sebagai versi baru belum tersedia.';
-            $this->reply($message, ['text' => $text, 'buttons' => []]);
+            try {
+                $text = app(ReplayCallbackHandler::class)->startForK7Case($message, $case, $code);
+            } catch (ConflictAlreadyResolvedException) {
+                $text = $code !== null ? "Sudah tercatat sebagai {$code}" : 'Sudah tercatat';
+            }
+
+            $fresh = $case->fresh();
+            $action = $fresh instanceof ConflictCase && is_array($fresh->proposed)
+                ? ($fresh->proposed['result_action'] ?? null)
+                : null;
+
+            if ($action !== 'pratinjau') {
+                $this->reply($message, ['text' => $text, 'buttons' => []]);
+            }
 
             return true;
         }

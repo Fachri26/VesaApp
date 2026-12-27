@@ -2,10 +2,12 @@
 
 namespace App\Services\Bot;
 
+use App\Enums\EntryType;
 use App\Models\IncomingMessage;
 use App\Models\Schedule;
 use App\Services\Audit\EntryWriter;
 use App\Services\Audit\VersionMismatchException;
+use App\Services\Bot\Handlers\ReplayCallbackHandler;
 use App\Services\Messaging\Outbox;
 use App\Services\Telegram\ConfirmationService;
 use App\Services\Telegram\ScheduleCallback;
@@ -19,6 +21,7 @@ final class ScheduleCallbackHandler
         private readonly EntryResolver $resolver,
         private readonly EntryWriter $entries,
         private readonly Outbox $outbox,
+        private readonly ReplayCallbackHandler $replayCallbacks,
     ) {}
 
     public function handle(IncomingMessage $message, ScheduleCallback $callback): string
@@ -46,7 +49,7 @@ final class ScheduleCallbackHandler
         }
 
         return match ($callback->action) {
-            'replay' => 'Fitur proses ulang belum tersedia.',
+            'replay' => $this->replayCallbacks->handle($message, EntryType::Schedule, (int) $schedule->id, (string) $schedule->code),
             'ubah' => $this->askEdit($message, $schedule),
             'batal' => $this->cancel($message, $schedule),
             'selesai' => $this->complete($message, $schedule),

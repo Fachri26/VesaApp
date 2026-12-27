@@ -3,6 +3,7 @@
 namespace App\Services\Conflicts\Handlers;
 
 use App\Enums\ConflictKind;
+use App\Enums\EntryType;
 use App\Models\ConflictCase;
 use App\Services\Conflicts\ConflictHandler;
 use InvalidArgumentException;
@@ -37,10 +38,24 @@ class K7Handler implements ConflictHandler
             return;
         }
 
-        if ($option === 'B') {
-            throw new InvalidArgumentException('Opsi B belum tersedia sampai T-036 selesai.');
+        if ($option !== 'B') {
+            throw new InvalidArgumentException('Opsi tidak dikenal untuk kasus K7.');
         }
 
-        throw new InvalidArgumentException('Opsi tidak dikenal untuk kasus K7.');
+        $proposed = is_array($case->proposed) ? $case->proposed : [];
+
+        if (($proposed['replay_handled'] ?? false) === true) {
+            $case->proposed = $proposed;
+
+            return;
+        }
+
+        $entryType = $case->entry_type;
+        $entryId = (int) ($case->entry_id ?? 0);
+        $proposed['replay_handled'] = true;
+        $proposed['result_action'] = in_array($entryType, [EntryType::Schedule, EntryType::Expense], true) && $entryId > 0
+            ? 'perlu_pratinjau'
+            : 'tidak_ada_entri';
+        $case->proposed = $proposed;
     }
 }

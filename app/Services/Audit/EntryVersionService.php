@@ -68,4 +68,92 @@ class EntryVersionService
             ->where('source', 'admin')
             ->exists();
     }
+
+    /**
+     * Kolom yang muncul dalam diff salah satu versi dengan source admin.
+     *
+     * @return list<string>
+     */
+    public function manuallyEditedColumns(EntryType $type, int $id): array
+    {
+        $versions = DB::table('entry_versions')
+            ->where('entry_type', $type->value)
+            ->where('entry_id', $id)
+            ->orderBy('version')
+            ->get(['version', 'data', 'source']);
+
+        $columns = [];
+        $previous = [];
+
+        foreach ($versions as $row) {
+            $data = $this->decodeData($row->data);
+
+            if ((string) $row->source === 'admin') {
+                foreach ($data as $key => $value) {
+                    if (! is_string($key) || $this->isMetadataColumn($key)) {
+                        continue;
+                    }
+
+                    $before = $previous[$key] ?? null;
+
+                    if (! array_key_exists($key, $previous) || $before !== $value) {
+                        $columns[$key] = true;
+                    }
+                }
+            }
+
+            $previous = $data;
+        }
+
+        return array_keys($columns);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function latestSnapshot(EntryType $type, int $id): ?array
+    {
+        $raw = DB::table('entry_versions')
+            ->where('entry_type', $type->value)
+            ->where('entry_id', $id)
+            ->orderByDesc('version')
+            ->value('data');
+
+        if ($raw === null) {
+            return null;
+        }
+
+        return $this->decodeData($raw);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function decodeData(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+
+        if (! is_string($raw) || trim($raw) === '') {
+            return [];
+        }
+
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    private function isMetadataColumn(string $column): bool
+    {
+        return in_array($column, [
+            'id',
+            'code',
+            'created_at',
+            'updated_at',
+            'version',
+            'parse_result_id',
+            'deleted_at',
+        ], true);
+    }
 }

@@ -313,7 +313,7 @@ class ExpenseFlowTest extends TestCase
         ]);
         $this->runCallback($replayCallback->id);
 
-        $this->assertSame('Fitur proses ulang belum tersedia.', $this->answerText($replayCallback->id));
+        $this->assertSame('tidak ada perubahan.', $this->answerText($replayCallback->id));
         $this->assertNotSame(ConfirmationService::STALE_TEXT, $this->answerText($replayCallback->id));
         $this->assertFalse($expense->fresh()->trashed());
 
