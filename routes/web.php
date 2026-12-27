@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Telegram\WebhookController;
 use App\Http\Controllers\Web\BusinessAssetController;
 use App\Http\Controllers\Web\BusinessProfileController;
+use App\Http\Controllers\Web\CashReportController;
 use App\Http\Controllers\Web\ClientContactController;
 use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\ClientMergeController;
@@ -113,6 +114,17 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::post('/pembayaran/{payment}/balik', [PaymentController::class, 'reverse'])
         ->middleware('throttle:payment')
         ->name('payments.reverse');
+
+    Route::get('/rekap-kas', [CashReportController::class, 'index'])->name('cash-report.index');
+    Route::get('/rekap-kas/ekspor', [CashReportController::class, 'exportCsv'])
+        ->middleware('throttle:export')
+        ->name('cash-report.export');
+    Route::get('/rekap-kas/ekspor/csv', [CashReportController::class, 'exportCsv'])
+        ->middleware('throttle:export')
+        ->name('cash-report.export.csv');
+    Route::get('/rekap-kas/ekspor/xlsx', [CashReportController::class, 'exportXlsx'])
+        ->middleware('throttle:export')
+        ->name('cash-report.export.xlsx');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
     Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');
