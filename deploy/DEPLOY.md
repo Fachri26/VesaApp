@@ -66,9 +66,27 @@ CACHE_STORE=database
 QUEUE_CONNECTION=database
 LOG_CHANNEL=stack
 LOG_LEVEL=warning
+
+GOOGLE_CLIENT_ID=<client-id-oauth-produksi>
+GOOGLE_CLIENT_SECRET=<client-secret-oauth-produksi>
+GOOGLE_REDIRECT_URI=https://vesa.example.id/auth/google/callback
 ```
 
 Jangan menaruh token bot, kunci AI, atau secret webhook di repositori atau di dalam bundle klien. Hanya variabel `VITE_*` publik yang boleh ada saat build CI.
+
+### Login Google OAuth (produksi)
+
+1. Di Google Cloud Console, buat OAuth client ID bertipe **Web application** khusus produksi (pisahkan dari client lokal). Isi **Authorized JavaScript origins** `https://vesa.example.id` dan **Authorized redirect URI** `https://vesa.example.id/auth/google/callback`; ganti `vesa.example.id` dengan domain sebenarnya. Alamat redirect harus persis sama dengan `GOOGLE_REDIRECT_URI` di `.env`.
+2. Di **OAuth consent screen**, tambahkan scope `openid`, `email`, `profile`. Bila status masih **Testing**, daftarkan email admin sebagai test user; bila sudah **In production**, email admin tetap harus ada di tabel `users`.
+3. Isi `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, dan `GOOGLE_REDIRECT_URI` di `/var/www/vesa/.env` (mode `600`, milik `vesa`). Jangan menaruh nilainya di repositori, tiket, atau log.
+4. Muat ulang konfigurasi dan daftarkan akun admin yang diizinkan:
+
+```bash
+sudo -u vesa /usr/bin/php8.5 /var/www/vesa/artisan config:clear
+sudo -u vesa /usr/bin/php8.5 /var/www/vesa/artisan users:add admin@contoh.id --role=admin
+```
+
+5. Login hanya berjalan lewat HTTPS karena cookie sesi produksi bertanda `secure`. Bila callback gagal, periksa `/var/log/vesa/` dan pastikan redirect URI di Google Console sama persis dengan `APP_URL` + `/auth/google/callback`.
 
 ## 4. Jalankan provisioning
 

@@ -17,7 +17,7 @@ Baca berkas ini sebelum mengerjakan task apa pun. `docs/TASKS.md` adalah rujukan
 - Dilarang memakai `--no-verify`, `--force`/`--force-with-lease` ke branch bersama, `reset --hard` pada pekerjaan orang lain, atau menulis ulang riwayat yang sudah di-push tanpa izin.
 - Jangan menambah trailer atau atribusi AI apa pun (`Co-authored-by`, `Generated-by`, `Claude`, `Codex`, `Copilot`, dan sejenisnya) di commit, PR, komentar, atau dokumen. Commit atas nama pengembang; `Signed-off-by` manusia diperbolehkan.
 - Jangan commit `.env`, kunci, token, berkas ekspor, data asli, atau artefak rahasia. Periksa `git status`/diff sebelum commit.
-- Lakukan Pengangan GIT secara professional dengan branch baru dimerge ke main serta lakukan push rutin setiap beberapa task untuk menjaga keamanan dan dokumentasi kode.
+- Lakukan implementasi GIT secara professional dengan branch baru dimerge ke main serta lakukan push rutin setiap beberapa task untuk menjaga keamanan dan dokumentasi kode.
 - Pasang hook lokal sekali per klon dengan `composer hooks:install` (mengatur `core.hooksPath=scripts/hooks`). Hook `commit-msg` memanggil `scripts/ci/check-commit-message.sh`; CI memeriksa pesan, author, dan committer setiap commit yang di-push atau ada di PR. Branch protection wajib menolak push yang melewati hook.
 
 ## 3. Rahasia, Data, dan Privasi
