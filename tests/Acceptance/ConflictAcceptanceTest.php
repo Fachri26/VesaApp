@@ -2,6 +2,7 @@
 
 namespace Tests\Acceptance;
 
+use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\Schedule;
 use App\Services\Audit\EntryWriter;
@@ -150,6 +151,146 @@ class ConflictAcceptanceTest extends AcceptanceTestCase
         $response->assertSessionHasErrors(['version' => 'Data jadwal sudah berubah. Muat ulang halaman lalu coba lagi.']);
         $this->assertSame('versi dua', $schedule->fresh()->problem);
         $this->assertSame(2, (int) $schedule->fresh()->version);
+    }
+
+    public function test_k5_menandai_pasangan_klien_lewat_web_dan_menggabungkan_tanpa_kehilangan_jadwal(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindChannel();
+        $this->flushRouteControllers();
+        $this->activeTelegramUser(1001);
+
+        $primary = $this->client('Bu Contoh');
+        $duplicate = $this->client('Pak Andi');
+
+        $raw = '[27/12, 09:00] Teknisi: besok jam 10 servis laptop Pak Andi';
+        [$schedule] = $this->createScheduleViaMessage($raw, $this->scheduleEntry([
+            'klien' => ['placeholder' => null, 'nama_mentah' => 'Pak Andi'],
+            'tanggal' => ['teks' => 'besok', 'bubble_index' => 0],
+            'waktu' => ['teks' => 'jam 10', 'bubble_index' => 0],
+            'masalah' => 'servis laptop',
+        ]), 141);
+
+        $this->assertSame((int) $duplicate->id, (int) $schedule->client_id);
+
+        $admin = $this->admin();
+        $response = $this->actingAs($admin)->post("/klien/{$primary->id}/gabung/tandai", [
+            'duplicate_id' => (int) $duplicate->id,
+        ]);
+        $response->assertRedirect();
+        $response->assertSessionHas('status', 'Pasangan klien ditandai untuk ditinjau (kasus K5).');
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K5', $case->kind);
+        $this->assertSame('client', $case->entry_type);
+        $this->assertSame((int) $primary->id, (int) $case->entry_id);
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K5', $opened['kind']);
+
+        $resolved = app(ConflictCaseService::class)->resolve((int) $case->id, 'A', $admin);
+        $this->assertSame('A', $resolved->chosen_option);
+
+        $this->assertSame((int) $primary->id, (int) DB::table('clients')->where('id', $duplicate->id)->value('merged_into_id'));
+        $this->assertSame((int) $primary->id, (int) $schedule->fresh()->client_id);
+
+        $closed = $this->auditRow('conflict_resolved');
+        $this->assertSame('K5', $closed['kind']);
+        $this->assertSame('A', $closed['chosen_option']);
+    }
+
+    public function test_k6_pengeluaran_mirip_membuka_kasus_default_dan_tercatat_di_audit(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindChannel();
+        $this->flushRouteControllers();
+        $this->activeTelegramUser(1001);
+
+        $firstRaw = '[27/12, 09:00] Teknisi: beli ram 250rb buat Bu Contoh';
+        [$expense] = $this->createExpenseViaMessage($firstRaw, $this->buContohExpenseEntry(), 151);
+
+        $secondRaw = '[27/12, 09:05] Teknisi: beli kipas angin 250rb buat Bu Contoh';
+        $this->processEntry($secondRaw, $this->buContohExpenseEntry('Kipas angin'), 152);
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K6', $case->kind);
+        $this->assertSame('expense', $case->entry_type);
+        $this->assertNull($case->resolved_at);
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K6', $opened['kind']);
+        $this->assertSame((int) $expense->id, (int) $opened['entry_id']);
+
+        $admin = $this->admin();
+        $resolved = app(ConflictCaseService::class)->resolve((int) $case->id, 'A', $admin);
+        $this->assertSame('A', $resolved->chosen_option);
+        $this->assertNotNull($resolved->resolved_at);
+
+        $closed = $this->auditRow('conflict_resolved');
+        $this->assertSame('K6', $closed['kind']);
+        $this->assertSame('A', $closed['chosen_option']);
+    }
+
+    public function test_k7_tempelan_duplikat_opsi_default_otomatis_selesai_dan_tercatat_di_audit(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindChannel();
+        $this->flushRouteControllers();
+        $this->activeTelegramUser(1001);
+
+        $raw = '[27/12, 09:00] Teknisi: beli ram 250rb buat Bu Contoh';
+        [$expense] = $this->createExpenseViaMessage($raw, $this->buContohExpenseEntry(), 161);
+
+        $this->bindAi([$raw => $this->buContohExpenseEntry()]);
+        $duplicate = $this->incoming([
+            'raw_text' => $raw,
+            'content_hash' => $this->hashFor($raw),
+            'message_id' => 162,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($duplicate);
+        $duplicate = $duplicate->fresh();
+
+        $this->assertSame(1, Expense::query()->count());
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K7', $case->kind);
+        $this->assertSame('A', $case->chosen_option);
+        $this->assertNotNull($case->resolved_at);
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K7', $opened['kind']);
+
+        $resolved = DB::table('audit_logs')
+            ->where('action', 'conflict_resolved')
+            ->orderByDesc('id')
+            ->first();
+        $this->assertNotNull($resolved);
+        $this->assertSame('system', $resolved->actor);
+        $changes = json_decode((string) $resolved->changes, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('K7', $changes['kind']);
+        $this->assertSame('A', $changes['chosen_option']);
+
+        $reply = $this->outboundPayload("entry:{$duplicate->update_id}:reply");
+        $this->assertStringContainsString('Sudah tercatat sebagai', (string) ($reply['text'] ?? ''));
+        $this->assertStringContainsString((string) $expense->code, (string) ($reply['text'] ?? ''));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buContohExpenseEntry(string $item = 'RAM uji'): array
+    {
+        return $this->expenseEntry([
+            'klien' => ['placeholder' => null, 'nama_mentah' => 'Bu Contoh'],
+            'nominal' => ['teks' => '250rb', 'bubble_index' => 0],
+            'kategori' => 'sparepart',
+            'nama_barang' => $item,
+            'status_bayar' => 'sudah',
+        ]);
     }
 
     /**
