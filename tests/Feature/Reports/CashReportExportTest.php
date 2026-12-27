@@ -32,14 +32,14 @@ class CashReportExportTest extends TestCase
         $content = (string) $response->getContent();
         $this->assertStringStartsWith("\xEF\xBB\xBF", $content);
 
-        $lines = preg_split('/\r\n|\n|\r/', trim(substr($content, 3)));
-        $this->assertSame('tanggal;jenis;keterangan;kategori_atau_metode;referensi;nominal', $lines[0]);
-        $this->assertContains('2026-12-18;masuk;Pembayaran invoice INV-001/VC/XII/2026 - Klien Kas;transfer;INV-001/VC/XII/2026;200000', $lines);
-        $this->assertContains('2026-12-22;masuk;Pembalik pembayaran #'.$fixture['payments'][3]->id.';tunai;P-'.$fixture['reversal'].';-50000', $lines);
-        $this->assertContains("2026-12-10;keluar;'=SUM(A1) - Toko Kabel;Jaringan;{$fixture['expenses'][0]->code};100000", $lines);
-        $this->assertContains('#Uang masuk;675000', $lines);
-        $this->assertContains('#Uang keluar;190000', $lines);
-        $this->assertContains('#Laba bersih kas;485000', $lines);
+        $records = $this->parseCsv($content);
+        $this->assertSame(['tanggal', 'jenis', 'keterangan', 'kategori_atau_metode', 'referensi', 'nominal'], $records[0]);
+        $this->assertContains(['2026-12-18', 'masuk', 'Pembayaran invoice INV-001/VC/XII/2026 - Klien Kas', 'transfer', 'INV-001/VC/XII/2026', '200000'], $records);
+        $this->assertContains(['2026-12-22', 'masuk', 'Pembalik pembayaran #'.$fixture['payments'][3]->id, 'tunai', 'P-'.$fixture['reversal'], '-50000'], $records);
+        $this->assertContains(['2026-12-10', 'keluar', "'=SUM(A1) - Toko Kabel", 'Jaringan', (string) $fixture['expenses'][0]->code, '100000'], $records);
+        $this->assertContains(['#Uang masuk', '675000'], $records);
+        $this->assertContains(['#Uang keluar', '190000'], $records);
+        $this->assertContains(['#Laba bersih kas', '485000'], $records);
         $this->assertStringNotContainsString('Rp ', $content);
 
         $audit = DB::table('audit_logs')->where('action', 'cash_report_exported')->latest('id')->first();
@@ -134,12 +134,40 @@ class CashReportExportTest extends TestCase
             ->get('/rekap-kas/ekspor?bulan=2026-02&format=csv');
         $response->assertOk();
         $content = (string) $response->getContent();
-        $lines = preg_split('/\r\n|\n|\r/', trim(substr($content, 3)));
-        $this->assertSame('tanggal;jenis;keterangan;kategori_atau_metode;referensi;nominal', $lines[0]);
-        $this->assertContains('#Uang masuk;0', $lines);
-        $this->assertContains('#Uang keluar;0', $lines);
-        $this->assertContains('#Laba bersih kas;0', $lines);
-        $this->assertCount(6, $lines);
+        $records = $this->parseCsv($content);
+        $this->assertSame(['tanggal', 'jenis', 'keterangan', 'kategori_atau_metode', 'referensi', 'nominal'], $records[0]);
+        $this->assertContains(['#Uang masuk', '0'], $records);
+        $this->assertContains(['#Uang keluar', '0'], $records);
+        $this->assertContains(['#Laba bersih kas', '0'], $records);
+        $this->assertCount(6, $records);
+    }
+
+    /**
+     * @return list<list<string|null>>
+     */
+    private function parseCsv(string $csv): array
+    {
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $handle = fopen('php://temp', 'r+');
+        $this->assertIsResource($handle);
+        fwrite($handle, substr($csv, 3));
+        rewind($handle);
+
+        $rows = [];
+
+        try {
+            while (($row = fgetcsv($handle, 0, ';', '"', '')) !== false) {
+                if ($row === [null]) {
+                    continue;
+                }
+
+                $rows[] = $row;
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $rows;
     }
 
     private function formulaCellValue($rincian): string
