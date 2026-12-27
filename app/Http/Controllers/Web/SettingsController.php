@@ -12,6 +12,7 @@ use App\Models\Setting;
 use App\Models\TelegramUser;
 use App\Services\Audit\AuditLogger;
 use App\Services\Business\BusinessProfileService;
+use App\Services\Export\DataExportService;
 use App\Services\Settings\SettingsRepository;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -110,6 +111,7 @@ class SettingsController extends Controller
         private readonly SettingsRepository $settings,
         private readonly AuditLogger $audit,
         private readonly BusinessProfileService $profiles,
+        private readonly DataExportService $exports,
     ) {}
 
     public function index(): Response
@@ -149,7 +151,20 @@ class SettingsController extends Controller
             'botTokenConfigured' => filled(config('services.telegram.bot_token')),
             'warnings' => $this->warnings(),
             'profile' => $this->profileProps(),
+            'exports' => $this->exports->listExports(),
+            'exportEncryptionConfigured' => $this->exportEncryptionConfigured(),
         ]);
+    }
+
+    private function exportEncryptionConfigured(): bool
+    {
+        $mode = strtolower(trim((string) config('vesa.export.encryption', 'age')));
+
+        return match ($mode) {
+            'age' => filled(config('vesa.export.age_recipient')),
+            'gpg' => filled(config('vesa.export.gpg_recipient')),
+            default => false,
+        };
     }
 
     /**

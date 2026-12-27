@@ -8,8 +8,9 @@ import ThresholdSection from './sections/ThresholdSection';
 import ReminderSection from './sections/ReminderSection';
 import ConflictSection from './sections/ConflictSection';
 import ProfileSection from './sections/ProfileSection';
+import ExportSection from './sections/ExportSection';
 import type { PageProps } from '../../types/inertia';
-import type { BusinessProfileData, ConflictSetting, SettingsValues, TelegramUserRow } from './types';
+import type { BusinessProfileData, ConflictSetting, ExportRow, SettingsValues, TelegramUserRow } from './types';
 
 interface Props extends PageProps {
     values: SettingsValues;
@@ -18,6 +19,8 @@ interface Props extends PageProps {
     botTokenConfigured: boolean;
     warnings: string[];
     profile: BusinessProfileData;
+    exports: ExportRow[];
+    exportEncryptionConfigured: boolean;
 }
 
 const NAV_ITEMS: { id: string; label: string }[] = [
@@ -27,18 +30,29 @@ const NAV_ITEMS: { id: string; label: string }[] = [
     { id: 'ambang', label: 'Ambang konfirmasi' },
     { id: 'pengingat', label: 'Pengingat' },
     { id: 'bentrok', label: 'Penanganan bentrok' },
+    { id: 'ekspor', label: 'Ekspor data' },
 ];
 
 export default function SettingsIndex() {
-    const { auth, nav, values, conflicts, telegramUsers, botTokenConfigured, warnings, profile } =
-        usePage<Props>().props;
+    const {
+        auth,
+        nav,
+        values,
+        conflicts,
+        telegramUsers,
+        botTokenConfigured,
+        warnings,
+        profile,
+        exports: exportRows,
+        exportEncryptionConfigured,
+    } = usePage<Props>().props;
     const [activeSection, setActiveSection] = useState('profil');
 
     return (
         <AppLayout reviewCount={nav.reviewCount} currentPath="/pengaturan" user={auth.user}>
             <PageHeader
                 title="Pengaturan"
-                description="Profil usaha, bot Telegram, nama teknisi, ambang konfirmasi, pengingat, dan opsi penanganan bentrok."
+                description="Profil usaha, bot Telegram, nama teknisi, ambang konfirmasi, pengingat, opsi penanganan bentrok, dan ekspor data."
             />
 
             {warnings.length > 0 ? (
@@ -113,12 +127,7 @@ export default function SettingsIndex() {
                         </div>
                     </section>
 
-                    <section id="ekspor" className="scroll-mt-4 rounded-card border border-outline bg-surface p-4 md:p-6">
-                        <h2 className="text-section-title text-text">Ekspor data</h2>
-                        <p className="mt-1 text-sm text-text-muted">
-                            Ekspor data terenkripsi akan ditautkan ke halaman ini setelah fitur ekspor tersedia.
-                        </p>
-                    </section>
+                    <ExportSection exports={exportRows} encryptionConfigured={exportEncryptionConfigured} />
                 </div>
             </div>
         </AppLayout>

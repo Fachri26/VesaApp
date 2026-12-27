@@ -27,6 +27,12 @@ export interface TelegramUserRow {
     status: 'aktif' | 'dicabut';
 }
 
+export interface ExportRow {
+    id: string;
+    size: number;
+    created_at: string;
+}
+
 export interface BusinessProfileData {
     name: string;
     address: string;

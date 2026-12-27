@@ -112,7 +112,7 @@ Karena berkas sudah terenkripsi dengan kunci publik, VPS hanya memegang cipherte
 
 Backup tanpa uji restore dianggap gagal. Lakukan minimal sebulan sekali dan setelah perubahan skema:
 
-1. Siapkan server uji bersih (atau database kosong di server uji) dengan PostgreSQL 15+, peran `vesa_migrator`/`vesa_app`, dan direktori tujuan berkas privat yang kosong.
+1. Siapkan server uji bersih (atau database kosong di server uji) dengan PostgreSQL 17+, peran `vesa_migrator`/`vesa_app`, dan direktori tujuan berkas privat yang kosong.
 2. Salin satu berkas backup terenkripsi dan kunci privat ke server uji (kunci privat hanya untuk pengujian, lalu hapus).
 3. Siapkan `/etc/vesa/restore.env` mode `600` di server uji:
 

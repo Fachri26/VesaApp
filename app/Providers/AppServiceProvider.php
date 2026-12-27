@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Policies\BusinessProfilePolicy;
 use App\Policies\CashReportPolicy;
 use App\Policies\DashboardPolicy;
+use App\Policies\DataExportPolicy;
 use App\Policies\DocumentPolicy;
 use App\Policies\PaymentPolicy;
 use App\Policies\ReceiptPolicy;
@@ -86,6 +87,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(ReplayPolicy::class, ReplayPolicy::class);
         Gate::policy(ReviewPolicy::class, ReviewPolicy::class);
         Gate::policy(CashReportPolicy::class, CashReportPolicy::class);
+        Gate::policy(DataExportPolicy::class, DataExportPolicy::class);
         Gate::policy(ReceivablePolicy::class, ReceivablePolicy::class);
         Gate::policy(DashboardPolicy::class, DashboardPolicy::class);
 

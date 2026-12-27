@@ -12,4 +12,5 @@ Schedule::command('reminders:dispatch')->everyMinute()->withoutOverlapping()->ti
 Schedule::command('queue:sweep')->everyMinute();
 Schedule::command('confirm:expire')->everyMinute();
 Schedule::command('retention:prune')->dailyAt('02:00')->timezone('Asia/Jakarta');
+Schedule::command('data:export --actor=system')->monthlyOn(1, '02:00')->timezone('Asia/Jakarta')->withoutOverlapping();
 Schedule::command('prayer:generate')->yearlyOn(12, 1, '03:00')->timezone('Asia/Jakarta');

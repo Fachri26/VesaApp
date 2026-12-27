@@ -11,6 +11,7 @@ use App\Http\Controllers\Web\ClientMergeController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
 use App\Http\Controllers\Web\DashboardController;
+use App\Http\Controllers\Web\DataExportController;
 use App\Http\Controllers\Web\DocumentController;
 use App\Http\Controllers\Web\DocumentFinalizeController;
 use App\Http\Controllers\Web\DocumentUnlockController;
@@ -143,6 +144,17 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/pengaturan/profil/aset/{asset}', [BusinessAssetController::class, 'show'])
         ->middleware('signed')
         ->name('business.assets.show');
+
+    Route::get('/pengaturan/ekspor', [DataExportController::class, 'index'])->name('settings.exports.index');
+    Route::post('/pengaturan/ekspor', [DataExportController::class, 'store'])
+        ->middleware('throttle:export')
+        ->name('settings.exports.store');
+    Route::get('/pengaturan/ekspor/{export}/unduh', [DataExportController::class, 'download'])
+        ->where('export', '[A-Za-z0-9._-]+')
+        ->name('settings.exports.download');
+    Route::delete('/pengaturan/ekspor/{export}', [DataExportController::class, 'destroy'])
+        ->where('export', '[A-Za-z0-9._-]+')
+        ->name('settings.exports.destroy');
 
     Route::get('/kontak/baru', [ContactController::class, 'create'])->name('contacts.create');
     Route::post('/kontak', [ContactController::class, 'store'])->name('contacts.store');

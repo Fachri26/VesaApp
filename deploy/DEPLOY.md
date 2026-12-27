@@ -8,7 +8,7 @@ Panduan ini untuk VPS Ubuntu/Debian LTS tanpa Docker. Skrip `deploy/provision.sh
 - Domain mengarah ke IP VPS dan port 22, 80, 443 terbuka di firewall penyedia.
 - Akses SSH memakai kunci publik. Skrip akan mematikan login root dan login password.
 - Artefak build dari CI sudah diekstrak ke `/var/www/vesa` (berisi `artisan`, `vendor/`, `public/build/`). **Jangan menjalankan `composer install` di VPS.**
-- PostgreSQL 15 atau lebih baru (paket distribusi yang didukung).
+- PostgreSQL 17 (skrip memasang PostgreSQL 17.12 dari repositori PGDG; versi klien dan server harus 17 atau lebih baru).
 
 ## 2. Siapkan konfigurasi deploy rahasia
 

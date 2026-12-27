@@ -56,4 +56,23 @@ return [
         'min_free_bytes' => (int) env('VESA_HEALTH_MIN_FREE_BYTES', 1_073_741_824),
         'rate_limit_per_minute' => (int) env('VESA_HEALTH_RATE_LIMIT', 60),
     ],
+
+    'export' => [
+        'disk' => 'private',
+        'staging_directory' => 'export-tmp',
+        'directory' => 'exports',
+        'retention_days' => (int) env('VESA_EXPORT_RETENTION_DAYS', 30),
+        'keep_latest' => (int) env('VESA_EXPORT_KEEP_LATEST', 3),
+        'encryption' => (string) env('VESA_BACKUP_ENCRYPTION', 'age'),
+        'age_recipient' => (string) env('VESA_BACKUP_AGE_RECIPIENT', ''),
+        'gpg_recipient' => (string) env('VESA_BACKUP_GPG_RECIPIENT', ''),
+        'binaries' => [
+            'pg_dump' => (string) env('VESA_PG_DUMP_BINARY', 'pg_dump'),
+            'pg_restore' => (string) env('VESA_PG_RESTORE_BINARY', 'pg_restore'),
+            'age' => (string) env('VESA_AGE_BINARY', 'age'),
+            'age_keygen' => (string) env('VESA_AGE_KEYGEN_BINARY', 'age-keygen'),
+            'gpg' => (string) env('VESA_GPG_BINARY', 'gpg'),
+            'tar' => (string) env('VESA_TAR_BINARY', 'tar'),
+        ],
+    ],
 ];
