@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
+import { motion } from 'motion/react';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'emphasis';
 
@@ -38,16 +39,20 @@ export default function Button({
     children,
     ...rest
 }: ButtonProps) {
+    const inactive = disabled || loading;
+
     return (
-        <button
+        <motion.button
             ref={ref}
             type={type}
             className={buttonClassName(variant, className)}
-            disabled={disabled || loading}
+            disabled={inactive}
             aria-busy={loading || undefined}
+            whileTap={inactive ? undefined : { scale: 0.98 }}
+            transition={{ duration: 0.12 }}
             {...rest}
         >
             {children}
-        </button>
+        </motion.button>
     );
 }

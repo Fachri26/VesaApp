@@ -1,11 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
+import { motion } from 'motion/react';
 import Button from './Button';
 import FormField from './FormField';
 import MoneyInput from './MoneyInput';
 import Select from './Select';
 import Textarea from './Textarea';
 import TextInput from './TextInput';
+import { EASE_OUT } from './MotionProvider';
 
 export interface ReviewClientOption {
     id: number;
@@ -304,12 +306,20 @@ export default function EntryEditDialog({
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <div
+        <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.15 }}
+        >
+            <motion.div
                 ref={dialogRef}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: 'spring', bounce: 0, duration: 0.28, ease: EASE_OUT }}
                 className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-card border border-outline bg-surface p-6 shadow-sm"
                 data-testid="entry-edit-dialog"
             >
@@ -680,7 +690,7 @@ export default function EntryEditDialog({
                         </div>
                     </form>
                 ) : null}
-            </div>
-        </div>
+            </motion.div>
+        </motion.div>
     );
 }

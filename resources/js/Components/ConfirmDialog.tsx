@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { motion } from 'motion/react';
 import Button from './Button';
 import FormField from './FormField';
 import Textarea from './Textarea';
+import { EASE_OUT } from './MotionProvider';
 
 interface ConfirmDialogProps {
     open: boolean;
@@ -83,12 +85,20 @@ export default function ConfirmDialog({
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <div
+        <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.15 }}
+        >
+            <motion.div
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby={titleId}
                 aria-describedby={descriptionId}
+                initial={{ opacity: 0, scale: 0.96, y: 8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ type: 'spring', bounce: 0, duration: 0.28, ease: EASE_OUT }}
                 className="w-full max-w-md rounded-card border border-outline bg-surface p-6 shadow-sm"
             >
                 <h2 id={titleId} className="text-section-title text-text">
@@ -133,7 +143,7 @@ export default function ConfirmDialog({
                         {confirmLabel}
                     </Button>
                 </div>
-            </div>
-        </div>
+            </motion.div>
+        </motion.div>
     );
 }

@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { motion } from 'motion/react';
 
 type IconButtonVariant = 'ghost' | 'secondary' | 'danger';
 
@@ -33,8 +34,17 @@ export default function IconButton({
         .join(' ');
 
     return (
-        <button type={type} aria-label={label} title={label} className={classes} disabled={disabled} {...rest}>
+        <motion.button
+            type={type}
+            aria-label={label}
+            title={label}
+            className={classes}
+            disabled={disabled}
+            whileTap={disabled ? undefined : { scale: 0.94 }}
+            transition={{ duration: 0.12 }}
+            {...rest}
+        >
             {children}
-        </button>
+        </motion.button>
     );
 }

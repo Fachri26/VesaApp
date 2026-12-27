@@ -277,7 +277,11 @@ Menu: Beranda, Jadwal, Perlu ditinjau, Pengeluaran, Klien, Dokumen, Piutang, Rek
 
 Gerak
 
-Transisi 150 sampai 250ms untuk hover, pil yang berpindah, dialog, dan notifikasi singkat. Hormati prefers-reduced-motion. Tanpa judul beranimasi per huruf, tombol yang mengikuti kursor, angka menghitung naik, atau kartu yang masuk berurutan.
+Animasi memakai `motion/react` (dependensi `motion`, ditambahkan untuk transisi terukur; `npm audit` bersih) dengan `MotionConfig reducedMotion="user"` dan fallback CSS `@media (prefers-reduced-motion: reduce)`. Hanya `transform` dan `opacity` yang dianimasikan.
+
+Transisi mikro (hover, tekan tombol, chip) 120 sampai 150ms. Transisi standar (pindah halaman, dialog, toast, sidebar HP) 180 sampai 250ms; halaman masuk dengan fade dan geser 8px. Dialog memakai fade backdrop 150ms dan panel scale 0,96 ke 1 dengan spring tanpa bounce maksimal 280ms. Toast masuk dari kanan 220ms dan keluar 150ms. Penanda menu aktif dan tab berpindah dengan `layoutId` (spring tanpa bounce sekitar 400ms). Kartu ringkasan boleh masuk bertahap maksimal 4 sampai 6 kartu dengan jeda 40 sampai 50ms per kartu, sekali saat halaman dimuat. Grafik batang boleh tumbuh dari bawah sekitar 350ms saat bulan berubah; angka tetap statis.
+
+Tanpa judul beranimasi per huruf, tombol yang mengikuti kursor, angka menghitung naik, animasi berulang dekoratif, stagger untuk baris tabel atau daftar panjang, atau kartu masuk berurutan lebih dari 6 item.
 
 Komponen
 

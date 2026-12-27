@@ -1,10 +1,22 @@
 import { Link, router, usePage } from '@inertiajs/react';
+import { motion } from 'motion/react';
 import AppLayout from '../../Layouts/AppLayout';
 import PageHeader from '../../Components/PageHeader';
 import Table from '../../Components/Table';
 import type { TableColumn } from '../../Components/Table';
+import { EASE_OUT } from '../../Components/MotionProvider';
 import { formatRupiah } from '../../lib/format';
 import type { PageProps } from '../../types/inertia';
+
+const SUMMARY_CONTAINER = {
+    hidden: {},
+    show: { transition: { staggerChildren: 0.05, delayChildren: 0.04 } },
+};
+
+const SUMMARY_ITEM = {
+    hidden: { opacity: 0, y: 8 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.28, ease: EASE_OUT } },
+};
 
 interface DailyPoint {
     day: number;
@@ -150,23 +162,29 @@ export default function CashReportIndex() {
                 </div>
             </div>
 
-            <section aria-label="Ringkasan kas" className="mb-6 grid gap-4 md:grid-cols-3">
-                <div className="rounded-card border border-outline bg-accent-soft p-4">
+            <motion.section
+                aria-label="Ringkasan kas"
+                className="mb-6 grid gap-4 md:grid-cols-3"
+                variants={SUMMARY_CONTAINER}
+                initial="hidden"
+                animate="show"
+            >
+                <motion.div variants={SUMMARY_ITEM} className="rounded-card border border-outline bg-accent-soft p-4">
                     <p className="text-table text-text-muted">Uang masuk</p>
                     <p className="mt-1 break-words text-page-title tabular-nums text-text">{formatRupiah(report.income)}</p>
                     <p className="mt-1 text-table text-text-muted">{report.payment_count} pembayaran diterima</p>
-                </div>
-                <div className="rounded-card border border-outline bg-surface p-4">
+                </motion.div>
+                <motion.div variants={SUMMARY_ITEM} className="rounded-card border border-outline bg-surface p-4">
                     <p className="text-table text-text-muted">Uang keluar</p>
                     <p className="mt-1 break-words text-page-title tabular-nums text-text">{formatRupiah(report.expense)}</p>
                     <p className="mt-1 text-table text-text-muted">{report.expense_count} pengeluaran dibayar</p>
-                </div>
-                <div className="rounded-card border border-outline bg-primary p-4 text-on-primary">
+                </motion.div>
+                <motion.div variants={SUMMARY_ITEM} className="rounded-card border border-outline bg-primary p-4 text-on-primary">
                     <p className="text-table">Laba bersih kas</p>
                     <p className="mt-1 break-words text-page-title tabular-nums">{formatRupiah(report.net)}</p>
                     <p className="mt-1 text-table">Uang masuk dikurangi uang keluar</p>
-                </div>
-            </section>
+                </motion.div>
+            </motion.section>
 
             <div className="mb-6 grid gap-4 lg:grid-cols-[2fr_1fr]">
                 <section aria-labelledby="cash-chart-title" className="rounded-card border border-outline bg-surface p-4">
@@ -191,6 +209,7 @@ export default function CashReportIndex() {
                     ) : (
                         <div className="overflow-x-auto">
                             <svg
+                                key={report.label}
                                 viewBox={`0 0 720 ${chartHeight + 24}`}
                                 role="img"
                                 aria-label={`Grafik batang arus kas harian ${report.label}`}
@@ -210,28 +229,41 @@ export default function CashReportIndex() {
                                     const x = index * dayWidth + barGap;
                                     const showLabel = point.day === 1 || point.day % 5 === 0;
 
+                                    const barMotion = {
+                                        initial: { scaleY: 0 },
+                                        animate: { scaleY: 1 },
+                                        transition: {
+                                            duration: 0.35,
+                                            ease: EASE_OUT,
+                                            delay: Math.min(index * 0.008, 0.12),
+                                        },
+                                        style: { transformBox: 'fill-box' as const, transformOrigin: 'bottom' },
+                                    };
+
                                     return (
                                         <g key={point.date}>
-                                            <rect
+                                            <motion.rect
                                                 x={x}
                                                 y={chartHeight - incomeHeight}
                                                 width={barWidth}
                                                 height={Math.max(incomeHeight, 0)}
                                                 fill="currentColor"
                                                 className="text-success-fg"
+                                                {...barMotion}
                                             >
                                                 <title>{`${point.day}: masuk ${formatRupiah(point.income)}`}</title>
-                                            </rect>
-                                            <rect
+                                            </motion.rect>
+                                            <motion.rect
                                                 x={x + barWidth}
                                                 y={chartHeight - expenseHeight}
                                                 width={barWidth}
                                                 height={Math.max(expenseHeight, 0)}
                                                 fill="currentColor"
                                                 className="text-danger-solid"
+                                                {...barMotion}
                                             >
                                                 <title>{`${point.day}: keluar ${formatRupiah(point.expense)}`}</title>
-                                            </rect>
+                                            </motion.rect>
                                             {showLabel ? (
                                                 <text
                                                     x={x + barWidth}

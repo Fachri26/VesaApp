@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
+import { motion } from 'motion/react';
 import BotHealthBanner from '../Components/BotHealthBanner';
 import IconButton from '../Components/IconButton';
+import PageTransition from '../Components/PageTransition';
 import type { AuthUser, PageProps } from '../types/inertia';
 
 interface MenuItem {
@@ -77,7 +79,7 @@ export default function AppLayout({
                     type="button"
                     aria-label="Tutup menu"
                     onClick={() => setMenuOpen(false)}
-                    className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+                    className="vesa-backdrop-enter fixed inset-0 z-30 bg-black/40 lg:hidden"
                 />
             ) : null}
 
@@ -85,7 +87,7 @@ export default function AppLayout({
                 id="sidebar-admin"
                 aria-label="Navigasi utama"
                 className={`${
-                    menuOpen ? 'flex' : 'hidden'
+                    menuOpen ? 'vesa-sidebar-enter flex' : 'hidden'
                 } fixed inset-y-0 left-0 z-40 w-[252px] max-w-[85vw] flex-col rounded-r-panel bg-panel shadow-pop lg:static lg:flex lg:h-full lg:max-w-none lg:shrink-0 lg:rounded-panel lg:shadow-none`}
             >
                 <div className="px-6 pb-4 pt-6">
@@ -149,9 +151,11 @@ export default function AppLayout({
                                         }`}
                                     >
                                         {active ? (
-                                            <span
+                                            <motion.span
+                                                layoutId="sidebar-active-indicator"
                                                 aria-hidden="true"
                                                 className="absolute -left-1 top-1/2 h-6 w-1 -translate-y-1/2 rounded-full bg-yellow"
+                                                transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
                                             />
                                         ) : null}
                                         <span>{item.label}</span>
@@ -237,10 +241,10 @@ export default function AppLayout({
                 </header>
 
                 <main className="min-w-0 flex-1 p-4 md:p-6 lg:min-h-0 lg:overflow-y-auto lg:rounded-panel lg:bg-panel">
-                    <div className="mx-auto w-full max-w-[1200px]">
+                    <PageTransition key={currentPath} className="mx-auto w-full max-w-[1200px]">
                         <BotHealthBanner warning={botWarning} />
                         {children}
-                    </div>
+                    </PageTransition>
                 </main>
             </div>
         </div>

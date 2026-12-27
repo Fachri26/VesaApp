@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
+import { motion } from 'motion/react';
 import AppLayout from '../../Layouts/AppLayout';
 import PageHeader from '../../Components/PageHeader';
 import EmptyState from '../../Components/EmptyState';
@@ -397,13 +398,21 @@ export default function ReviewIndex() {
                             role="tab"
                             aria-selected={selected}
                             onClick={() => navigateTab(item.key)}
-                            className={`-mb-px inline-flex min-h-[44px] items-center gap-1.5 border-b-2 px-1 text-label transition-colors duration-150 ${
+                            className={`relative -mb-px inline-flex min-h-[44px] items-center gap-1.5 border-b-2 border-transparent px-1 text-label transition-colors duration-150 ${
                                 selected
-                                    ? 'border-accent-strong font-semibold text-accent-strong'
-                                    : 'border-transparent text-text-muted hover:text-text'
+                                    ? 'font-semibold text-accent-strong'
+                                    : 'text-text-muted hover:text-text'
                             }`}
                         >
                             {item.label} ({counts[item.countKey]})
+                            {selected ? (
+                                <motion.span
+                                    layoutId="review-tab-indicator"
+                                    aria-hidden="true"
+                                    className="absolute inset-x-0 -bottom-px h-0.5 rounded-pill bg-accent-strong"
+                                    transition={{ type: 'spring', bounce: 0, duration: 0.4 }}
+                                />
+                            ) : null}
                         </button>
                     );
                 })}
@@ -449,11 +458,18 @@ export default function ReviewIndex() {
                 </section>
             ) : null}
 
-            {rows.length === 0 ? (
-                <EmptyState title={empty.title} description={empty.description} />
-            ) : (
-                <div className="flex flex-col gap-4">{rows.map(renderRow)}</div>
-            )}
+            <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
+                {rows.length === 0 ? (
+                    <EmptyState title={empty.title} description={empty.description} />
+                ) : (
+                    <div className="flex flex-col gap-4">{rows.map(renderRow)}</div>
+                )}
+            </motion.div>
 
             <EntryEditDialog
                 open={editTarget !== null}

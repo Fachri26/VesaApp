@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { motion } from 'motion/react';
+import { EASE_OUT } from '../Components/MotionProvider';
 
 interface AuthLayoutProps {
     children: ReactNode;
@@ -7,7 +9,12 @@ interface AuthLayoutProps {
 export default function AuthLayout({ children }: AuthLayoutProps) {
     return (
         <main className="flex min-h-screen items-center justify-center bg-background px-4 py-8 text-text">
-            <section className="w-full max-w-[420px] shrink-0 overflow-hidden rounded-card bg-surface shadow-card">
+            <motion.section
+                initial={{ opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.35, ease: EASE_OUT }}
+                className="w-full max-w-[420px] shrink-0 overflow-hidden rounded-card bg-surface shadow-card"
+            >
                 <div className="relative h-28 overflow-hidden bg-linear-to-b from-primary to-primary-deep px-8 pt-8">
                     <span
                         aria-hidden="true"
@@ -36,7 +43,7 @@ export default function AuthLayout({ children }: AuthLayoutProps) {
                         Hanya admin yang dapat membuka data usaha.
                     </p>
                 </div>
-            </section>
+            </motion.section>
         </main>
     );
 }
