@@ -14,6 +14,11 @@ export interface SharedProps {
     nav: {
         reviewCount: number;
     };
+    bot?: {
+        health: {
+            warning: string | null;
+        };
+    };
 }
 
 export interface PageProps extends SharedProps {

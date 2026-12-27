@@ -85,9 +85,11 @@ class SecurityHeadersTest extends TestCase
                 ->missing('auth.user.remember_token');
 
             $props = $page->toArray()['props'];
-            $this->assertSame(['auth', 'nav'], array_keys($props));
+            $this->assertSame(['auth', 'nav', 'bot'], array_keys($props));
             $this->assertSame(['id', 'name', 'email', 'role'], array_keys($props['auth']['user']));
             $this->assertSame(['reviewCount'], array_keys($props['nav']));
+            $this->assertSame(['health'], array_keys($props['bot']));
+            $this->assertSame(['warning'], array_keys($props['bot']['health']));
         });
 
         $html = $response->getContent();

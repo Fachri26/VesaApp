@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const postMock = vi.fn();
+let pageProps: Record<string, unknown> = {};
 
 vi.mock('@inertiajs/react', () => ({
     Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -11,6 +12,7 @@ vi.mock('@inertiajs/react', () => ({
         </a>
     ),
     router: { post: (...args: unknown[]) => postMock(...args) },
+    usePage: () => ({ props: pageProps }),
 }));
 
 import AppLayout, { MENU_ITEMS } from '../../resources/js/Layouts/AppLayout';
@@ -19,6 +21,7 @@ import AuthLayout from '../../resources/js/Layouts/AuthLayout';
 describe('AppLayout', () => {
     beforeEach(() => {
         postMock.mockReset();
+        pageProps = {};
     });
 
     it('memakai urutan menu PRD dan hanya menu yang halamannya tersedia yang tertaut', () => {
@@ -115,6 +118,38 @@ describe('AppLayout', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Keluar' }));
         expect(postMock).toHaveBeenCalledWith('/logout');
+    });
+
+    it('menampilkan banner peringatan bot dengan tautan ke Pengaturan', () => {
+        pageProps = {
+            bot: {
+                health: {
+                    warning: 'Pengingat pagi gagal terkirim. Periksa koneksi bot Telegram di Pengaturan.',
+                },
+            },
+        };
+
+        render(
+            <AppLayout reviewCount={0} currentPath="/beranda">
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Pengingat pagi gagal terkirim');
+        expect(screen.getByRole('link', { name: 'Buka Pengaturan' })).toHaveAttribute('href', '/pengaturan');
+    });
+
+    it('tidak menampilkan banner bila bot sehat', () => {
+        pageProps = { bot: { health: { warning: null } } };
+
+        render(
+            <AppLayout reviewCount={0} currentPath="/beranda">
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 });
 

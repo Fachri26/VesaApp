@@ -28,12 +28,15 @@ class SharedPropsTest extends TestCase
 
             $props = $page->toArray()['props'];
 
-            $this->assertSame(['auth', 'nav'], array_keys($props));
+            $this->assertSame(['auth', 'nav', 'bot'], array_keys($props));
             $this->assertSame(['user'], array_keys($props['auth']));
             $this->assertSame(['id', 'name', 'email', 'role'], array_keys($props['auth']['user']));
             $this->assertSame(['reviewCount'], array_keys($props['nav']));
             $this->assertIsInt($props['nav']['reviewCount']);
             $this->assertSame(0, $props['nav']['reviewCount']);
+            $this->assertSame(['health'], array_keys($props['bot']));
+            $this->assertSame(['warning'], array_keys($props['bot']['health']));
+            $this->assertIsString($props['bot']['health']['warning']);
         });
     }
 
@@ -55,6 +58,8 @@ class SharedPropsTest extends TestCase
                 $this->assertArrayNotHasKey($key, $props['auth']);
                 $this->assertArrayNotHasKey($key, $props['auth']['user']);
                 $this->assertArrayNotHasKey($key, $props['nav']);
+                $this->assertArrayNotHasKey($key, $props['bot']);
+                $this->assertArrayNotHasKey($key, $props['bot']['health']);
             }
         });
 

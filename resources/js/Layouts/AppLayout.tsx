@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, router } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
+import BotHealthBanner from '../Components/BotHealthBanner';
 import IconButton from '../Components/IconButton';
-import type { AuthUser } from '../types/inertia';
+import type { AuthUser, PageProps } from '../types/inertia';
 
 interface MenuItem {
     label: string;
@@ -45,6 +46,8 @@ export default function AppLayout({
     user = null,
 }: AppLayoutProps) {
     const [menuOpen, setMenuOpen] = useState(false);
+    const pageProps = usePage<PageProps>().props;
+    const botWarning = pageProps.bot?.health?.warning ?? null;
 
     const logout = () => {
         router.post('/logout');
@@ -158,7 +161,10 @@ export default function AppLayout({
                 </header>
 
                 <main className="min-w-0 flex-1 p-4 md:p-6">
-                    <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+                    <div className="mx-auto w-full max-w-[1200px]">
+                        <BotHealthBanner warning={botWarning} />
+                        {children}
+                    </div>
                 </main>
             </div>
         </div>
