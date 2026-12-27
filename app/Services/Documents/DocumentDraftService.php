@@ -515,10 +515,21 @@ class DocumentDraftService
      */
     private function createReceiptFromPayments(array $data, array $paymentIds, User $actor, mixed $profile): Document
     {
+        // Pembayaran bersifat append-only (tanpa hak UPDATE), jadi serialisasi
+        // memakai advisory lock per id pembayaran dengan urutan menaik.
+        $lockIds = array_values(array_unique(array_map('intval', $paymentIds)));
+        sort($lockIds);
+
+        foreach ($lockIds as $lockId) {
+            DB::selectOne(
+                'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))',
+                ['payment:'.$lockId],
+            );
+        }
+
         $rows = DB::table('payments')
             ->whereIn('id', $paymentIds)
             ->orderBy('id')
-            ->lockForUpdate()
             ->get();
 
         if ($rows->count() !== count($paymentIds)) {
