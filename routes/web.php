@@ -17,6 +17,7 @@ use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\PaymentController;
 use App\Http\Controllers\Web\ReceiptController;
+use App\Http\Controllers\Web\ReplayController;
 use App\Http\Controllers\Web\ScheduleController;
 use App\Http\Controllers\Web\SettingsController;
 use Illuminate\Support\Facades\Route;
@@ -138,6 +139,19 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::post('/perlu-ditinjau/bentrok/{conflictCase}/selesaikan', [ConflictController::class, 'resolve'])
         ->middleware('throttle:replay')
         ->name('conflicts.resolve');
+
+    Route::post('/proses-ulang/terapkan', [ReplayController::class, 'apply'])
+        ->middleware('throttle:replay')
+        ->name('replays.apply');
+    Route::post('/proses-ulang/pesan/{messageId}', [ReplayController::class, 'storeFailed'])
+        ->whereNumber('messageId')
+        ->middleware('throttle:replay')
+        ->name('replays.store-failed');
+    Route::post('/proses-ulang/{entryType}/{entryId}', [ReplayController::class, 'store'])
+        ->whereIn('entryType', ['schedule', 'expense'])
+        ->whereNumber('entryId')
+        ->middleware('throttle:replay')
+        ->name('replays.store');
 });
 
 Route::post('/telegram/webhook', WebhookController::class)

@@ -2,10 +2,12 @@
 
 namespace App\Services\Bot;
 
+use App\Enums\EntryType;
 use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Services\Audit\EntryWriter;
 use App\Services\Audit\VersionMismatchException;
+use App\Services\Bot\Handlers\ReplayCallbackHandler;
 use App\Services\Messaging\Outbox;
 use App\Services\Telegram\ConfirmationService;
 use App\Services\Telegram\ExpenseCallback;
@@ -17,6 +19,7 @@ final class ExpenseCallbackHandler
     public function __construct(
         private readonly EntryWriter $entries,
         private readonly Outbox $outbox,
+        private readonly ReplayCallbackHandler $replayCallbacks,
     ) {}
 
     public function handle(IncomingMessage $message, ExpenseCallback $callback): string
@@ -42,7 +45,7 @@ final class ExpenseCallbackHandler
         }
 
         return match ($callback->action) {
-            'replay' => 'Fitur proses ulang belum tersedia.',
+            'replay' => $this->replayCallbacks->handle($message, EntryType::Expense, (int) $expense->id, (string) $expense->code),
             'ubah' => $this->askEdit($message, $expense),
             'batal' => $this->cancel($message, $expense),
             default => ConfirmationService::STALE_TEXT,

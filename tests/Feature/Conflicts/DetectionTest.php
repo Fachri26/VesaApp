@@ -242,7 +242,7 @@ class DetectionTest extends TestCase
         $this->assertSame(ContentHash::hash($messy), $message->content_hash);
     }
 
-    public function test_k7_option_b_is_unavailable_and_telegram_actor_is_recorded_in_resolved_by_telegram_id(): void
+    public function test_k7_option_b_records_replay_preview_marker_and_telegram_actor_is_recorded_in_resolved_by_telegram_id(): void
     {
         $service = app(ConflictCaseService::class);
         $case = $service->open(
@@ -254,23 +254,27 @@ class DetectionTest extends TestCase
             '1001',
         );
 
-        try {
-            $service->resolve($case->id, 'B', '1001');
-            $this->fail('Opsi B K7 seharusnya belum tersedia.');
-        } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString('belum tersedia', $exception->getMessage());
-        }
-
-        $fresh = $case->fresh();
-        $this->assertNull($fresh->chosen_option);
-        $this->assertNull($fresh->resolved_at);
-        $this->assertNull($fresh->resolved_by_telegram_id);
-
-        $resolved = $service->resolve($case->id, 'A', '1001');
-        $this->assertSame('A', $resolved->chosen_option);
+        $resolved = $service->resolve($case->id, 'B', '1001');
+        $this->assertSame('B', $resolved->chosen_option);
         $this->assertNull($resolved->resolved_by);
         $this->assertSame(1001, $resolved->resolved_by_telegram_id);
         $this->assertNotNull($resolved->resolved_at);
+        $this->assertTrue($resolved->proposed['replay_handled'] ?? false);
+        $this->assertSame('tidak_ada_entri', $resolved->proposed['result_action'] ?? null);
+
+        $other = $service->open(
+            ConflictKind::K7,
+            EntryType::Message,
+            100,
+            ['duplicate_message_id' => 100],
+            null,
+            '1001',
+        );
+        $resolvedA = $service->resolve($other->id, 'A', '1001');
+        $this->assertSame('A', $resolvedA->chosen_option);
+        $this->assertNull($resolvedA->resolved_by);
+        $this->assertSame(1001, $resolvedA->resolved_by_telegram_id);
+        $this->assertNotNull($resolvedA->resolved_at);
     }
 
     public function test_k7_option_c_asks_with_buttons_and_callback_resolves_with_telegram_id(): void
