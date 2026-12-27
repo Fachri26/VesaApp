@@ -33,7 +33,6 @@ use Database\Seeders\ExpenseCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
-use InvalidArgumentException;
 use Tests\Feature\Acceptance\F1\F1AcceptanceHelpers;
 use Tests\TestCase;
 
