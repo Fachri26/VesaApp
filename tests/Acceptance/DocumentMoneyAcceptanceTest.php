@@ -11,6 +11,7 @@ use App\Services\Documents\SnapshotBuilder;
 use App\Services\Documents\Terbilang;
 use App\Services\Payments\PaymentService;
 use App\Services\Reports\ReceivableService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -615,7 +616,7 @@ class DocumentMoneyAcceptanceTest extends AcceptanceTestCase
     {
         $payload = json_encode(array_merge([
             'env' => $this->childEnv(),
-            'test_now' => \Illuminate\Support\Carbon::getTestNow()?->toIso8601String(),
+            'test_now' => Carbon::getTestNow()?->toIso8601String(),
             'actor' => 'admin@contoh.test',
         ], $overrides), JSON_THROW_ON_ERROR);
 

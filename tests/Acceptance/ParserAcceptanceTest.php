@@ -8,6 +8,7 @@ use App\Services\Parser\Header\HeaderContext;
 use App\Services\Parser\Header\MessageBubble;
 use App\Services\Parser\Header\ParsedConversation;
 use App\Support\Wib;
+use Carbon\CarbonImmutable;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Acceptance\Support\AcceptanceTestCase;
 
@@ -66,7 +67,7 @@ class ParserAcceptanceTest extends AcceptanceTestCase
 
         $this->assertSame(Decision::OUTCOME_SIMPAN_LANGSUNG, $setengahDua->outcome);
         $this->assertSame('2026-12-23 06:30:00', $setengahDua->entryDraft['starts_at']);
-        $this->assertSame('13.30', Wib::fromUtc(\Carbon\CarbonImmutable::parse($setengahDua->entryDraft['starts_at'], 'UTC'))->format('H.i'));
+        $this->assertSame('13.30', Wib::fromUtc(CarbonImmutable::parse($setengahDua->entryDraft['starts_at'], 'UTC'))->format('H.i'));
     }
 
     public function test_250rb_and_1_5jt_are_integers_and_siang_is_tentative(): void

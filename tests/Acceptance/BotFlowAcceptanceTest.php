@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\Schedule;
 use App\Services\Telegram\Guards\LongMessageGuard;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
 use Tests\Acceptance\Support\AcceptanceTestCase;
@@ -79,7 +80,7 @@ class BotFlowAcceptanceTest extends AcceptanceTestCase
             $payload = json_encode([
                 'env' => $env,
                 'start_at' => $startAt,
-                'test_now' => \Illuminate\Support\Carbon::getTestNow()?->toIso8601String(),
+                'test_now' => Carbon::getTestNow()?->toIso8601String(),
                 'update' => $update,
             ], JSON_THROW_ON_ERROR);
 

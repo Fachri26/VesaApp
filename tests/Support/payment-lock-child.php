@@ -3,7 +3,9 @@
 use App\Models\User;
 use App\Services\Documents\DocumentDraftService;
 use App\Services\Payments\ReceiptService;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
@@ -25,9 +27,9 @@ $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
 if (! empty($payload['test_now'])) {
-    $now = \Illuminate\Support\Carbon::parse((string) $payload['test_now']);
-    \Illuminate\Support\Carbon::setTestNow($now);
-    \Carbon\CarbonImmutable::setTestNow($now);
+    $now = Carbon::parse((string) $payload['test_now']);
+    Carbon::setTestNow($now);
+    CarbonImmutable::setTestNow($now);
 }
 
 if (! empty($payload['storage_root'])) {

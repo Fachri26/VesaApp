@@ -3,7 +3,6 @@
 namespace Tests\Acceptance\Support;
 
 use App\Enums\EntryType;
-use App\Exceptions\Replay\ReplayUnavailableException;
 use App\Models\BusinessProfile;
 use App\Models\Client;
 use App\Models\Contact;
@@ -16,9 +15,9 @@ use App\Services\Audit\EntryWriter;
 use App\Services\Conflicts\Detection\ContentHash;
 use App\Services\Documents\DocumentFinalizer;
 use App\Services\Documents\Pdf\DocumentPdfRenderer;
+use App\Services\Parser\Ai\AiParser;
 use App\Services\Parser\Ai\AiParseRequest;
 use App\Services\Parser\Ai\AiParseResult;
-use App\Services\Parser\Ai\AiParser;
 use App\Services\Parser\Ai\AiUnavailableException;
 use App\Services\Parser\Ai\FakeAiParser;
 use App\Services\Parser\Ai\ParseResultSchema;
@@ -34,7 +33,6 @@ use App\Services\Parser\Text\Masker;
 use App\Services\Parser\Time\ConversationContext;
 use App\Services\Replay\ReplayPreview;
 use App\Services\Replay\ReplayService;
-use App\Services\Telegram\MessageProcessor;
 use App\Services\Telegram\Pipeline\MessagePipeline;
 use App\Support\Wib;
 use Database\Seeders\BusinessProfileSeeder;
@@ -42,6 +40,7 @@ use Database\Seeders\SettingsSeeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
@@ -387,7 +386,7 @@ trait AcceptanceHelpers
     /**
      * @param  array<string, mixed>  $overrides
      */
-    protected function postPayment(User $admin, Document $invoice, array $overrides = []): \Illuminate\Testing\TestResponse
+    protected function postPayment(User $admin, Document $invoice, array $overrides = []): TestResponse
     {
         return $this->actingAs($admin)->post(
             "/dokumen/{$invoice->id}/pembayaran",
@@ -486,7 +485,7 @@ trait AcceptanceHelpers
         $payload = json_encode([
             'env' => $this->childEnv(),
             'start_at' => $startAt,
-            'test_now' => \Illuminate\Support\Carbon::getTestNow()?->toIso8601String(),
+            'test_now' => Carbon::getTestNow()?->toIso8601String(),
             'document_id' => $documentId,
             'actor' => 'admin@contoh.test',
             'storage_root' => $storageRoot,

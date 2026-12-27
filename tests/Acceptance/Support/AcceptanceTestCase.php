@@ -14,7 +14,7 @@ use App\Services\Parser\Ai\ParseResultSchema;
 use App\Services\Telegram\ConfirmationService;
 use App\Services\Telegram\MessageProcessor;
 use Database\Seeders\AcceptanceFixtureSeeder;
-use Illuminate\Support\Carbon;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -87,7 +87,7 @@ abstract class AcceptanceTestCase extends TestCase
         return (string) $value;
     }
 
-    protected function adminDb(): \Illuminate\Database\ConnectionInterface
+    protected function adminDb(): ConnectionInterface
     {
         return DB::connection('pgsql_admin');
     }
