@@ -63,17 +63,20 @@ interface DocumentRow {
 }
 
 interface ReceivableRow {
-    id: number;
+    document_id: number;
     number: string | null;
-    display_number: string;
-    status: string;
-    client_id: number;
     client_name: string | null;
     subject: string | null;
+    issued_on: string | null;
     due_on: string | null;
-    total: number;
-    paid: number;
-    remaining: number;
+    total: string;
+    paid: string;
+    remaining: string;
+    credit: string;
+    age_days: number;
+    bucket: string;
+    days_overdue: number;
+    status: string;
 }
 
 const TYPE_LABELS: Record<string, string> = {
@@ -467,19 +470,34 @@ export default function ClientShow() {
                             caption="Piutang klien"
                             columns={[
                                 {
-                                    key: 'display_number',
+                                    key: 'number',
                                     header: 'Nomor',
-                                    render: (row) => <EntryCode code={row.display_number} />,
+                                    render: (row) => <EntryCode code={row.number ?? '-'} />,
                                 },
                                 {
-                                    key: 'status',
-                                    header: 'Status',
-                                    render: (row) => <StatusBadge status={row.status} />,
+                                    key: 'subject',
+                                    header: 'Perihal',
+                                    render: (row) => row.subject ?? '-',
+                                },
+                                {
+                                    key: 'issued_on',
+                                    header: 'Tanggal invoice',
+                                    render: (row) => (row.issued_on ? formatTanggalTabel(row.issued_on) : '-'),
                                 },
                                 {
                                     key: 'due_on',
                                     header: 'Jatuh tempo',
                                     render: (row) => (row.due_on ? formatTanggalTabel(row.due_on) : '-'),
+                                },
+                                {
+                                    key: 'age_days',
+                                    header: 'Umur',
+                                    render: (row) => (row.age_days < 0 ? 'Tanggal di masa depan' : `${row.age_days} hari`),
+                                },
+                                {
+                                    key: 'status',
+                                    header: 'Status',
+                                    render: (row) => <StatusBadge status={row.status} />,
                                 },
                                 {
                                     key: 'total',
@@ -501,7 +519,8 @@ export default function ClientShow() {
                                 },
                             ]}
                             rows={receivables}
-                            rowKey={(row) => row.id}
+                            rowKey={(row) => row.document_id}
+                            onRowClick={(row) => router.visit(`/dokumen/${row.document_id}`)}
                         />
                     )}
                 </section>

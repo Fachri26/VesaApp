@@ -206,12 +206,12 @@ class ClientMergeTest extends TestCase
                 $this->assertSame('Sari Dewi', $row['client_name']);
                 $this->assertSame('Terkirim', $row['status']);
 
-                $receivable = collect($props['receivables'])->firstWhere('id', $sentInvoice->id);
+                $receivable = collect($props['receivables'])->firstWhere('document_id', $sentInvoice->id);
                 $this->assertNotNull($receivable);
-                $this->assertSame(250_000, $receivable['total']);
-                $this->assertSame(0, $receivable['paid']);
-                $this->assertSame(250_000, $receivable['remaining']);
-                $this->assertSame($duplicate->id, $receivable['client_id']);
+                $this->assertSame('250000', $receivable['total']);
+                $this->assertSame('0', $receivable['paid']);
+                $this->assertSame('250000', $receivable['remaining']);
+                $this->assertSame('Sari Dewi', $receivable['client_name']);
 
                 $this->assertContains($schedule->id, array_column($props['schedules'], 'id'));
             });

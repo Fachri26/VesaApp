@@ -20,7 +20,7 @@ export const MENU_ITEMS: MenuItem[] = [
     { label: 'Pengeluaran', href: '/pengeluaran' },
     { label: 'Klien', href: '/klien' },
     { label: 'Dokumen', href: '/dokumen' },
-    { label: 'Piutang', href: null },
+    { label: 'Piutang', href: '/piutang' },
     { label: 'Rekap kas', href: '/rekap-kas' },
     { label: 'Unit', href: null },
     { label: 'Pengaturan', href: '/pengaturan' },

@@ -28,7 +28,17 @@ class SharedPropsTest extends TestCase
 
             $props = $page->toArray()['props'];
 
-            $this->assertSame(['auth', 'nav', 'bot'], array_keys($props));
+            $this->assertSame([
+                'auth',
+                'nav',
+                'bot',
+                'today',
+                'schedules',
+                'pending',
+                'overdue',
+                'overdue_summary',
+                'supplier_debt',
+            ], array_keys($props));
             $this->assertSame(['user'], array_keys($props['auth']));
             $this->assertSame(['id', 'name', 'email', 'role'], array_keys($props['auth']['user']));
             $this->assertSame(['reviewCount'], array_keys($props['nav']));

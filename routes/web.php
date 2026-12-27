@@ -10,6 +10,7 @@ use App\Http\Controllers\Web\ClientController;
 use App\Http\Controllers\Web\ClientMergeController;
 use App\Http\Controllers\Web\ContactAliasController;
 use App\Http\Controllers\Web\ContactController;
+use App\Http\Controllers\Web\DashboardController;
 use App\Http\Controllers\Web\DocumentController;
 use App\Http\Controllers\Web\DocumentFinalizeController;
 use App\Http\Controllers\Web\DocumentUnlockController;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\PaymentController;
 use App\Http\Controllers\Web\ReceiptController;
+use App\Http\Controllers\Web\ReceivableController;
 use App\Http\Controllers\Web\ReplayController;
 use App\Http\Controllers\Web\ReviewController;
 use App\Http\Controllers\Web\ScheduleController;
@@ -42,7 +44,7 @@ Route::post('/logout', [GoogleAuthController::class, 'logout'])
 
 Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/', fn () => Inertia::render('Welcome'))->name('home');
-    Route::get('/beranda', fn () => Inertia::render('Beranda'))->name('beranda');
+    Route::get('/beranda', [DashboardController::class, 'index'])->name('beranda');
 
     Route::get('/klien', [ClientController::class, 'index'])->name('clients.index');
     Route::get('/klien/baru', [ClientController::class, 'create'])->name('clients.create');
@@ -114,6 +116,8 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::post('/pembayaran/{payment}/balik', [PaymentController::class, 'reverse'])
         ->middleware('throttle:payment')
         ->name('payments.reverse');
+
+    Route::get('/piutang', [ReceivableController::class, 'index'])->name('receivables.index');
 
     Route::get('/rekap-kas', [CashReportController::class, 'index'])->name('cash-report.index');
     Route::get('/rekap-kas/ekspor', [CashReportController::class, 'exportCsv'])
