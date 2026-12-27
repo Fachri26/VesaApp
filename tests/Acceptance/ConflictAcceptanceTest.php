@@ -1,0 +1,201 @@
+<?php
+
+namespace Tests\Acceptance;
+
+use App\Models\IncomingMessage;
+use App\Models\Schedule;
+use App\Services\Audit\EntryWriter;
+use App\Services\Audit\VersionMismatchException;
+use App\Services\Conflicts\ConflictCaseService;
+use App\Support\Wib;
+use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\Group;
+use Tests\Acceptance\Support\AcceptanceTestCase;
+
+#[Group('acceptance')]
+class ConflictAcceptanceTest extends AcceptanceTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        DB::statement("SET TIME ZONE 'UTC'");
+    }
+
+    public function test_k1_opsi_default_membuka_kasus_dan_memperbarui_entri_lama_dengan_audit(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindChannel();
+        $this->flushRouteControllers();
+        $this->activeTelegramUser(1001);
+
+        $firstRaw = '[27/12, 09:00] Teknisi: besok jam 10 servis laptop Bu Contoh';
+        [$schedule] = $this->createScheduleViaMessage($firstRaw, $this->buContohScheduleEntry('jam 10', 'servis laptop'), 101);
+
+        $secondRaw = '[27/12, 09:05] Teknisi: besok jam 11 servis laptop Bu Contoh';
+        $this->processEntry($secondRaw, $this->buContohScheduleEntry('jam 11', 'servis baru'), 102);
+
+        $this->assertSame(1, Schedule::query()->count());
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K1', $case->kind);
+        $this->assertSame('schedule', $case->entry_type);
+        $this->assertSame((int) $schedule->id, (int) $case->entry_id);
+        $this->assertNull($case->chosen_option);
+        $this->assertNull($case->resolved_at);
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K1', $opened['kind']);
+        $this->assertSame('schedule', $opened['entry_type']);
+        $this->assertSame((int) $schedule->id, (int) $opened['entry_id']);
+
+        $admin = $this->admin();
+        $resolved = app(ConflictCaseService::class)->resolve((int) $case->id, 'A', $admin, 'uji K1');
+
+        $this->assertSame('A', $resolved->chosen_option);
+        $this->assertNotNull($resolved->resolved_at);
+
+        $fresh = $schedule->fresh();
+        $this->assertSame('2026-12-28 11:00', Wib::fromUtc($fresh->starts_at)->format('Y-m-d H:i'));
+        $this->assertSame('servis baru', $fresh->problem);
+
+        $closed = $this->auditRow('conflict_resolved');
+        $this->assertSame('K1', $closed['kind']);
+        $this->assertSame('A', $closed['chosen_option']);
+        $this->assertSame((int) $schedule->id, (int) $closed['entry_id']);
+    }
+
+    public function test_k2_entri_hasil_edit_manual_tidak_tertimpa_dan_kasus_tercatat_di_audit(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindChannel();
+        $this->flushRouteControllers();
+        $this->activeTelegramUser(1001);
+
+        $firstRaw = '[27/12, 09:00] Teknisi: besok jam 10 servis laptop Bu Contoh';
+        [$schedule] = $this->createScheduleViaMessage($firstRaw, $this->buContohScheduleEntry('jam 10', 'servis laptop'), 111);
+
+        $edited = $this->manualEdit($schedule, ['problem' => 'diedit admin']);
+        $this->assertSame(2, (int) $edited->version);
+
+        $secondRaw = '[27/12, 09:05] Teknisi: besok jam 11 servis laptop Bu Contoh';
+        $message = $this->processEntry($secondRaw, $this->buContohScheduleEntry('jam 11', 'servis baru'), 112);
+
+        $this->assertSame(1, Schedule::query()->count());
+
+        $case = DB::table('conflict_cases')->orderByDesc('id')->first();
+        $this->assertNotNull($case);
+        $this->assertSame('K2', $case->kind);
+        $this->assertSame('schedule', $case->entry_type);
+        $this->assertSame((int) $schedule->id, (int) $case->entry_id);
+        $this->assertNull($case->resolved_at);
+
+        $fresh = $schedule->fresh();
+        $this->assertSame('diedit admin', $fresh->problem);
+        $this->assertSame('2026-12-28 10:00', Wib::fromUtc($fresh->starts_at)->format('Y-m-d H:i'));
+        $this->assertSame(2, (int) $fresh->version);
+
+        $reply = $this->outboundPayload("entry:{$message->update_id}:reply");
+        $this->assertStringContainsString('Kasus K2 dibuka', (string) ($reply['text'] ?? ''));
+
+        $opened = $this->auditRow('conflict_opened');
+        $this->assertSame('K2', $opened['kind']);
+        $this->assertSame((int) $schedule->id, (int) $opened['entry_id']);
+    }
+
+    public function test_k3_menolak_versi_lama_lewat_entry_writer_dan_web(): void
+    {
+        $this->freezeWib('2026-12-27 09:00:00');
+        $this->bindChannel();
+        $this->flushRouteControllers();
+        $this->activeTelegramUser(1001);
+
+        $raw = '[27/12, 09:00] Teknisi: besok jam 10 servis laptop Bu Contoh';
+        [$schedule] = $this->createScheduleViaMessage($raw, $this->buContohScheduleEntry('jam 10', 'servis laptop'), 121);
+
+        $writer = app(EntryWriter::class);
+        $writer->update($schedule->fresh(), 1, ['problem' => 'versi dua'], 'admin@contoh.test', 'admin');
+        $this->assertSame(2, (int) $schedule->fresh()->version);
+
+        try {
+            $writer->update($schedule->fresh(), 1, ['problem' => 'versi lama'], 'admin@contoh.test', 'admin');
+            $this->fail('Versi lama seharusnya ditolak.');
+        } catch (VersionMismatchException $exception) {
+            $this->assertSame('Versi entri sudah berubah.', $exception->getMessage());
+        }
+
+        $this->assertSame('versi dua', $schedule->fresh()->problem);
+
+        $admin = $this->admin();
+        $client = $this->client('Bu Contoh');
+
+        $response = $this->actingAs($admin)->put("/jadwal/{$schedule->id}", [
+            'client_id' => (int) $client->id,
+            'contact_id' => null,
+            'job_type' => 'laptop_komputer',
+            'date' => '2026-12-28',
+            'start_time' => '10:00',
+            'duration_min' => 60,
+            'time_exact' => true,
+            'window' => null,
+            'location' => 'Jl. Melati No. 7',
+            'problem' => 'versi web lama',
+            'status' => 'terjadwal',
+            'reminder_enabled' => true,
+            'version' => 1,
+        ]);
+
+        $response->assertStatus(409);
+        $response->assertSessionHasErrors(['version' => 'Data jadwal sudah berubah. Muat ulang halaman lalu coba lagi.']);
+        $this->assertSame('versi dua', $schedule->fresh()->problem);
+        $this->assertSame(2, (int) $schedule->fresh()->version);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buContohScheduleEntry(string $time, string $problem): array
+    {
+        return $this->scheduleEntry([
+            'klien' => ['placeholder' => null, 'nama_mentah' => 'Bu Contoh'],
+            'tanggal' => ['teks' => 'besok', 'bubble_index' => 0],
+            'waktu' => ['teks' => $time, 'bubble_index' => 0],
+            'masalah' => $problem,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry
+     */
+    private function processEntry(string $raw, array $entry, int $messageId): IncomingMessage
+    {
+        $this->bindAi([$raw => $entry]);
+        $message = $this->incoming([
+            'raw_text' => $raw,
+            'content_hash' => $this->hashFor($raw),
+            'message_id' => $messageId,
+            'received_at' => now('UTC')->format('Y-m-d H:i:sP'),
+        ]);
+        $this->process($message);
+
+        return $message->fresh();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function auditRow(string $action): array
+    {
+        $row = DB::table('audit_logs')
+            ->where('action', $action)
+            ->orderByDesc('id')
+            ->first();
+        $this->assertNotNull($row, "Audit {$action} tidak ditemukan.");
+
+        $changes = json_decode((string) $row->changes, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($changes);
+
+        return $changes;
+    }
+}
