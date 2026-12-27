@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Enums\OutboundStatus;
 use App\Models\OutboundMessage;
 use App\Services\Messaging\ChannelInterface;
 use App\Services\Messaging\Exceptions\BotBlockedException;
@@ -14,6 +15,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
 
@@ -65,6 +67,41 @@ class SendOutboundMessage implements ShouldQueue
             $outbox->markFailed($row, 'invalid_payload', true);
         } catch (Throwable) {
             $outbox->markFailed($row, 'send_failed', false);
+        }
+
+        $this->syncReminderLog($row);
+    }
+
+    private function syncReminderLog(OutboundMessage $row): void
+    {
+        $fresh = OutboundMessage::query()->find($row->id);
+
+        if ($fresh === null) {
+            return;
+        }
+
+        if (preg_match('/^reminder:pagi:(\d{4}-\d{2}-\d{2})$/', (string) $fresh->idempotency_key, $match) !== 1) {
+            return;
+        }
+
+        if ($fresh->status === OutboundStatus::Terkirim) {
+            DB::table('pengingat_log')
+                ->where('schedule_id', null)
+                ->where('kind', 'pagi')
+                ->where('date', $match[1])
+                ->update([
+                    'sent_at' => now('UTC'),
+                    'failed_at' => null,
+                ]);
+        } elseif ($fresh->status === OutboundStatus::Gagal) {
+            DB::table('pengingat_log')
+                ->where('schedule_id', null)
+                ->where('kind', 'pagi')
+                ->where('date', $match[1])
+                ->update([
+                    'sent_at' => null,
+                    'failed_at' => now('UTC'),
+                ]);
         }
     }
 

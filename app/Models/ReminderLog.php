@@ -22,6 +22,7 @@ class ReminderLog extends Model
         'date',
         'sent_at',
         'failed_at',
+        'skipped_at',
     ];
 
     protected function casts(): array
@@ -31,6 +32,7 @@ class ReminderLog extends Model
             'date' => 'date',
             'sent_at' => 'datetime',
             'failed_at' => 'datetime',
+            'skipped_at' => 'datetime',
         ];
     }
 

@@ -8,6 +8,7 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+Schedule::command('reminders:dispatch')->everyMinute()->withoutOverlapping()->timezone('Asia/Jakarta');
 Schedule::command('queue:sweep')->everyMinute();
 Schedule::command('confirm:expire')->everyMinute();
 Schedule::command('retention:prune')->dailyAt('02:00')->timezone('Asia/Jakarta');
