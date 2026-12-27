@@ -12,7 +12,9 @@ class CommitPolicyTest extends TestCase
 
         $this->assertStringContainsString('pull_request:', $workflow);
         $this->assertStringContainsString('push:', $workflow);
-        $this->assertStringContainsString('image: postgres:15', $workflow);
+        $this->assertStringContainsString('image: postgres:17', $workflow);
+        $this->assertStringContainsString('postgresql-client-17', $workflow);
+        $this->assertStringContainsString(' age ', $workflow);
         $this->assertStringContainsString('php-version: "8.5"', $workflow);
         $this->assertStringContainsString('node-version: "24"', $workflow);
         $this->assertStringContainsString('composer install --no-interaction', $workflow);

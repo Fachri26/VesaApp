@@ -87,8 +87,22 @@ echo "==> Memasang paket dasar"
 apt-get update -qq
 apt-get install -y -qq \
     ca-certificates curl gnupg lsb-release software-properties-common openssl \
-    ufw fail2ban unattended-upgrades supervisor cron nginx postgresql postgresql-contrib \
+    ufw fail2ban unattended-upgrades supervisor cron nginx \
     acl sudo rsync iproute2 logrotate age >/dev/null
+
+echo "==> Menyiapkan repositori PostgreSQL 17 (PGDG)"
+install -d -m 755 /etc/apt/keyrings
+if [[ ! -s /etc/apt/keyrings/pgdg.asc ]]; then
+    curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc
+    chmod 644 /etc/apt/keyrings/pgdg.asc
+fi
+PGDG_LIST="/etc/apt/sources.list.d/pgdg.list"
+PGDG_LINE="deb [signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${OS_CODENAME}-pgdg main"
+if [[ ! -f "$PGDG_LIST" ]] || ! grep -Fqx "$PGDG_LINE" "$PGDG_LIST"; then
+    echo "$PGDG_LINE" > "$PGDG_LIST"
+fi
+apt-get update -qq
+apt-get install -y -qq postgresql-17 postgresql-client-17 >/dev/null
 
 echo "==> Menyiapkan repositori PHP ${PHP_VERSION}"
 if [[ "$OS_ID" == "ubuntu" ]]; then
@@ -127,9 +141,10 @@ if [[ ! -x "$PHP_BIN" ]]; then
     exit 1
 fi
 
-PG_MAJOR="$(psql --version | awk '{print $3}' | cut -d. -f1)"
-if [[ -z "$PG_MAJOR" || "$PG_MAJOR" -lt 15 ]]; then
-    echo "PostgreSQL 15 atau lebih baru wajib; terdeteksi: ${PG_MAJOR:-tidak ada}." >&2
+PG_VERSION="$(psql --version | awk '{print $3}')"
+PG_MAJOR="${PG_VERSION%%.*}"
+if [[ -z "$PG_MAJOR" || "$PG_MAJOR" -lt 17 ]]; then
+    echo "PostgreSQL 17 atau lebih baru wajib; terdeteksi: ${PG_VERSION:-tidak ada}." >&2
     exit 1
 fi
 
@@ -212,8 +227,9 @@ fi
 install -d -m 750 -o "$APP_USER" -g "$APP_USER" "$APP_DIR"
 for dir in \
     "$APP_DIR/storage/app/private" \
-    "$APP_DIR/storage/app/business-assets" \
-    "$APP_DIR/storage/app/exports" \
+    "$APP_DIR/storage/app/private/business-assets" \
+    "$APP_DIR/storage/app/private/exports" \
+    "$APP_DIR/storage/app/private/export-tmp" \
     "$APP_DIR/storage/framework/cache/data" \
     "$APP_DIR/storage/framework/sessions" \
     "$APP_DIR/storage/framework/views" \

@@ -9,7 +9,7 @@ Acuan implementasi ada di `docs/TASKS.md` dan PRD di `docs/PRD___Sistem_Pencatat
 - PHP 8.5 dengan ekstensi `pdo_pgsql`, `pgsql`, `intl`, `mbstring`, `openssl`, `fileinfo`, `zip`
 - Composer 2
 - Node.js 24 LTS (lihat `.nvmrc`)
-- PostgreSQL 15 atau lebih baru
+- PostgreSQL 17 (disarankan 17.12, sama dengan target VPS)
 
 ## Pengembangan lokal
 
