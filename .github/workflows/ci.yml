@@ -125,6 +125,17 @@ jobs:
       - name: Lint PHP (Pint)
         run: composer lint
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Pasang dependensi Node
+        run: npm ci
+
+      - name: Build aset frontend
+        run: npm run build
+
       - name: Tes PHPUnit terhadap PostgreSQL nyata
         run: php artisan test
 
@@ -166,3 +177,70 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  acceptance:
+    name: Uji penerimaan MVP (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: vesa_test
+          POSTGRES_USER: vesa_migrator
+          POSTGRES_PASSWORD: vesa_migrator_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vesa_migrator -d vesa_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5432"
+      DB_DATABASE: vesa_test
+      DB_USERNAME: vesa_migrator
+      DB_PASSWORD: vesa_migrator_dev
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: pdo_pgsql, pgsql, intl, mbstring, curl, zip, bcmath, xml
+          coverage: none
+          tools: composer:v2
+
+      - name: Pasang dependensi PHP
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Pasang klien PostgreSQL 16 dan age
+        run: |
+          sudo install -d -m 755 /etc/apt/keyrings
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo tee /etc/apt/keyrings/pgdg.asc >/dev/null
+          sudo chmod 644 /etc/apt/keyrings/pgdg.asc
+          echo "deb [signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "${VERSION_CODENAME}-pgdg") main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16 age >/dev/null
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          age --version
+
+      - name: Siapkan peran database
+        env:
+          PGPASSWORD: vesa_migrator_dev
+        run: |
+          psql -h 127.0.0.1 -U vesa_migrator -d vesa_test -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE vesa_app LOGIN PASSWORD 'vesa_app_dev' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+          GRANT CONNECT ON DATABASE vesa_test TO vesa_app;
+          SQL
+
+      - name: Uji penerimaan MVP
+        run: php artisan test --group=acceptance

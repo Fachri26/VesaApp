@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Export;
 
+use App\Models\Client;
 use App\Models\User;
 use App\Services\Export\DataExportService;
 use App\Services\Export\ExportException;
@@ -379,11 +380,42 @@ class DataExportTest extends TestCase
         $this->assertSame($auditsBefore + 3, DB::table('audit_logs')->count());
     }
 
+    /**
+     * @return list<list<string|null>>
+     */
+    private function parseCsv(string $csv): array
+    {
+        $handle = fopen('php://temp', 'r+');
+        $this->assertIsResource($handle);
+        fwrite($handle, $csv);
+        rewind($handle);
+
+        $rows = [];
+
+        try {
+            while (($row = fgetcsv($handle, 0, ',', '"', '')) !== false) {
+                if ($row === [null]) {
+                    continue;
+                }
+
+                $rows[] = $row;
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $rows;
+    }
+
     public function test_ekspor_konsisten_dengan_tulisan_bersamaan(): void
     {
         $admin = $this->admin();
         [$identity, $recipient] = $this->configureAgeEncryption();
         $this->seedExportFixtures();
+        Client::factory()->create([
+            'name' => 'Klien Alamat Dua Baris',
+            'address' => "Jl. Melati 1\nJakarta Selatan",
+        ]);
 
         $preCounts = $this->tableCounts();
         $oldConfirmBelow = json_decode((string) DB::table('settings')->where('key', 'nominal.confirm_below')->value('value'), true, 512, JSON_THROW_ON_ERROR);
@@ -461,7 +493,12 @@ class DataExportTest extends TestCase
 
         $clientsCsv = (string) file_get_contents($extract.DIRECTORY_SEPARATOR.'data'.DIRECTORY_SEPARATOR.'clients.csv');
         $this->assertStringNotContainsString('Klien Bersamaan', $clientsCsv);
-        $this->assertSame($preCounts['clients'], count(array_filter(explode("\n", trim($clientsCsv)))) - 1);
+        $clientRecords = $this->parseCsv($clientsCsv);
+        $this->assertSame($preCounts['clients'], count($clientRecords) - 1);
+        $this->assertCount(1, array_filter(
+            array_slice($clientRecords, 1),
+            static fn (array $row): bool => in_array("Jl. Melati 1\nJakarta Selatan", $row, true),
+        ));
 
         $settingsCsv = (string) file_get_contents($extract.DIRECTORY_SEPARATOR.'data'.DIRECTORY_SEPARATOR.'settings.csv');
         $this->assertStringNotContainsString('88888', $settingsCsv);

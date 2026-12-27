@@ -1,7 +1,9 @@
 <?php
 
 use App\Services\Telegram\UpdateIntake;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Carbon;
 
 require __DIR__.'/../../vendor/autoload.php';
 
@@ -19,6 +21,12 @@ foreach ($payload['env'] as $key => $value) {
 
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+
+if (! empty($payload['test_now'])) {
+    $now = Carbon::parse((string) $payload['test_now']);
+    Carbon::setTestNow($now);
+    CarbonImmutable::setTestNow($now);
+}
 
 $wait = (float) $payload['start_at'] - microtime(true);
 if ($wait > 0) {

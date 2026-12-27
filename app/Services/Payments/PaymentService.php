@@ -339,7 +339,14 @@ class PaymentService
             $reversalId = $this->ledger->run(function () use ($paymentId, $cleanReason, $actorName): int {
                 DB::statement("SET LOCAL TIME ZONE 'UTC'");
 
-                $payment = DB::table('payments')->where('id', $paymentId)->lockForUpdate()->first();
+                // Pembayaran tidak memiliki hak UPDATE; gunakan advisory lock
+                // yang sama dengan pembuatan kwitansi dari pembayaran.
+                DB::selectOne(
+                    'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))',
+                    ['payment:'.$paymentId],
+                );
+
+                $payment = DB::table('payments')->where('id', $paymentId)->first();
 
                 if ($payment === null) {
                     throw new PaymentRejectedException('Pembayaran tidak ditemukan.');

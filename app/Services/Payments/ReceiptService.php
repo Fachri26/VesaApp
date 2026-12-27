@@ -289,8 +289,8 @@ class ReceiptService
 
     /**
      * Menyimpan Draft kwitansi (dari pembayaran atau langsung).
-     * Untuk kwitansi dari pembayaran, DocumentDraftService mengunci baris
-     * payments FOR UPDATE dan memeriksa ulang status dapat-dikwitansi.
+     * Untuk kwitansi dari pembayaran, DocumentDraftService mengambil advisory
+     * lock per pembayaran dan memeriksa ulang status dapat-dikwitansi.
      *
      * @param  array<string, mixed>  $payload
      */
