@@ -158,6 +158,7 @@ class ConflictAcceptanceTest extends AcceptanceTestCase
     {
         $this->freezeWib('2026-12-27 09:00:00');
         $this->bindChannel();
+        $this->bindRenderer();
         $this->flushRouteControllers();
         $this->activeTelegramUser(1001);
 
@@ -175,6 +176,21 @@ class ConflictAcceptanceTest extends AcceptanceTestCase
         $this->assertSame((int) $duplicate->id, (int) $schedule->client_id);
 
         $admin = $this->admin();
+        [$duplicateClient, $duplicateContact] = $this->clientWithContact('Pak Andi');
+        $this->assertSame((int) $duplicate->id, (int) $duplicateClient->id);
+
+        $draftInvoice = $this->createInvoiceDraft($admin, $duplicateClient, $duplicateContact);
+        $finalInvoice = $this->createInvoiceDraft($admin, $duplicateClient, $duplicateContact);
+        $this->finalizeInvoice($finalInvoice, $admin);
+        $finalInvoice->refresh();
+
+        $this->postPayment($admin, $finalInvoice, ['amount' => '200000'])->assertRedirect();
+        $paymentId = (int) DB::table('payments')->orderByDesc('id')->value('id');
+        $documentCountBefore = DB::table('documents')->count();
+        $paymentCountBefore = DB::table('payments')->count();
+        $this->assertSame(2, $documentCountBefore);
+        $this->assertSame(1, $paymentCountBefore);
+
         $response = $this->actingAs($admin)->post("/klien/{$primary->id}/gabung/tandai", [
             'duplicate_id' => (int) $duplicate->id,
         ]);
@@ -195,6 +211,32 @@ class ConflictAcceptanceTest extends AcceptanceTestCase
 
         $this->assertSame((int) $primary->id, (int) DB::table('clients')->where('id', $duplicate->id)->value('merged_into_id'));
         $this->assertSame((int) $primary->id, (int) $schedule->fresh()->client_id);
+
+        $this->assertSame($documentCountBefore, DB::table('documents')->count());
+        $this->assertSame(
+            (int) $primary->id,
+            (int) DB::table('documents')->where('id', $draftInvoice->id)->value('client_id'),
+        );
+        $finalRow = DB::table('documents')->where('id', $finalInvoice->id)->first();
+        $this->assertNotNull($finalRow);
+        $this->assertSame('Dibayar sebagian', $finalRow->status);
+        $this->assertSame($finalInvoice->number, $finalRow->number);
+        $this->assertSame((int) $finalInvoice->total, (int) $finalRow->total);
+
+        $this->assertSame($paymentCountBefore, DB::table('payments')->count());
+        $payment = DB::table('payments')->where('id', $paymentId)->first();
+        $this->assertNotNull($payment);
+        $this->assertSame(200_000, (int) $payment->amount);
+        $this->assertSame((int) $finalInvoice->id, (int) $payment->invoice_id);
+
+        $mergedAudit = DB::table('audit_logs')
+            ->where('action', 'clients_merged')
+            ->orderByDesc('id')
+            ->first();
+        $this->assertNotNull($mergedAudit);
+        $mergedChanges = json_decode((string) $mergedAudit->changes, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertContains((int) $draftInvoice->id, $mergedChanges['moved']['documents']);
+        $this->assertContains((int) $finalInvoice->id, $mergedChanges['held']['documents']);
 
         $closed = $this->auditRow('conflict_resolved');
         $this->assertSame('K5', $closed['kind']);
