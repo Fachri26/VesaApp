@@ -22,6 +22,12 @@ foreach ($payload['env'] as $key => $value) {
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
+if (! empty($payload['test_now'])) {
+    $now = \Illuminate\Support\Carbon::parse((string) $payload['test_now']);
+    \Illuminate\Support\Carbon::setTestNow($now);
+    \Carbon\CarbonImmutable::setTestNow($now);
+}
+
 if (! empty($payload['storage_root'])) {
     $root = (string) $payload['storage_root'];
 

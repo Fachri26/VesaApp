@@ -63,11 +63,11 @@ class BotFlowAcceptanceTest extends AcceptanceTestCase
 
     public function test_concurrent_duplicate_update_stores_one_message_and_creates_one_schedule(): void
     {
+        $this->freezeWib('2026-12-22 09:00:00');
         $this->bindChannel();
         $this->activeTelegramUser(1001);
 
-        $today = \App\Support\Wib::now()->format('d/m');
-        $raw = "[{$today}, 09:00] Teknisi: besok jam 10 servis laptop Bu Contoh";
+        $raw = '[22/12, 09:00] Teknisi: besok jam 10 servis laptop Bu Contoh';
         $this->bindAi([$raw => $this->buContohScheduleEntry()]);
 
         $update = $this->textUpdate(930101, 1001, $raw);
@@ -79,6 +79,7 @@ class BotFlowAcceptanceTest extends AcceptanceTestCase
             $payload = json_encode([
                 'env' => $env,
                 'start_at' => $startAt,
+                'test_now' => \Illuminate\Support\Carbon::getTestNow()?->toIso8601String(),
                 'update' => $update,
             ], JSON_THROW_ON_ERROR);
 

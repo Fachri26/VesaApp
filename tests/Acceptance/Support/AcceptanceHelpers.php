@@ -486,6 +486,7 @@ trait AcceptanceHelpers
         $payload = json_encode([
             'env' => $this->childEnv(),
             'start_at' => $startAt,
+            'test_now' => \Illuminate\Support\Carbon::getTestNow()?->toIso8601String(),
             'document_id' => $documentId,
             'actor' => 'admin@contoh.test',
             'storage_root' => $storageRoot,

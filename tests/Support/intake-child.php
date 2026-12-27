@@ -20,6 +20,12 @@ foreach ($payload['env'] as $key => $value) {
 $app = require __DIR__.'/../../bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
+if (! empty($payload['test_now'])) {
+    $now = \Illuminate\Support\Carbon::parse((string) $payload['test_now']);
+    \Illuminate\Support\Carbon::setTestNow($now);
+    \Carbon\CarbonImmutable::setTestNow($now);
+}
+
 $wait = (float) $payload['start_at'] - microtime(true);
 if ($wait > 0) {
     usleep((int) ($wait * 1_000_000));
