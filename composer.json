@@ -15,7 +15,8 @@
         "laravel/framework": "^13.0",
         "laravel/socialite": "^5.33",
         "laravel/tinker": "^3.0",
-        "nutgram/nutgram": "5.0"
+        "nutgram/nutgram": "5.0",
+        "phpoffice/phpspreadsheet": "^5.13"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

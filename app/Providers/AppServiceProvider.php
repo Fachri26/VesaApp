@@ -7,6 +7,7 @@ use App\Models\Document;
 use App\Models\Payment;
 use App\Models\Setting;
 use App\Policies\BusinessProfilePolicy;
+use App\Policies\CashReportPolicy;
 use App\Policies\DocumentPolicy;
 use App\Policies\PaymentPolicy;
 use App\Policies\ReceiptPolicy;
@@ -82,6 +83,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy('receipt', ReceiptPolicy::class);
         Gate::policy(ReplayPolicy::class, ReplayPolicy::class);
         Gate::policy(ReviewPolicy::class, ReviewPolicy::class);
+        Gate::policy(CashReportPolicy::class, CashReportPolicy::class);
 
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K1Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K2Handler::class));
