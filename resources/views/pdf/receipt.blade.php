@@ -7,7 +7,7 @@
         @include('pdf.partials.styles')
     </style>
 </head>
-<body>
+<body class="doc-receipt">
 <div class="receipt-sheet">
     @include('pdf.partials.watermark')
 
@@ -17,82 +17,86 @@
                 @include('pdf.partials.kop', ['variant' => 'receipt'])
             </td>
             <td class="receipt-bank">
-                <table>
-                    <tr>
-                        <td>{{ \App\Services\Documents\DocumentLabels::BANK }}</td>
-                        <td>:</td>
-                        <td>{{ $view['bank']['bank'] ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>{{ \App\Services\Documents\DocumentLabels::ACCOUNT_NUMBER }}</td>
-                        <td>:</td>
-                        <td>{{ $view['bank']['number'] ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>a.n.</td>
-                        <td>:</td>
-                        <td>{{ $view['bank']['account_name'] ?? '-' }}</td>
-                    </tr>
-                </table>
+                <div class="receipt-bank-line">{{ \App\Services\Documents\DocumentLabels::BANK }} : {{ $view['bank']['bank'] ?? '-' }}</div>
+                <div class="receipt-bank-line">{{ \App\Services\Documents\DocumentLabels::ACCOUNT_NUMBER }} : {{ $view['bank']['number'] ?? '-' }}</div>
+                <div class="receipt-bank-line an-row">a.n. : {{ $view['bank']['account_name'] ?? '-' }}</div>
             </td>
         </tr>
     </table>
 
-    <div class="receipt-title">{{ $view['title'] }}</div>
+    @include('pdf.partials.rule', ['class' => 'receipt-rule'])
+
+    <div class="receipt-title"><span>{{ $view['title'] }}</span></div>
     <div class="receipt-no">NO. {{ $view['document']['number'] ?? '-' }}</div>
 
-    <table class="receipt-body">
-        <tr>
+    <table class="receipt-fields">
+        <tr class="rrow">
             <td class="rlabel">Sudah terima dari</td>
             <td class="rcolon">:</td>
-            <td>{{ $view['receipt']['received_from'] ?? '-' }}</td>
+            <td class="rvalue">{{ $view['receipt']['received_from'] ?? '-' }}</td>
         </tr>
-        <tr>
+        <tr class="rrow">
             <td class="rlabel">Banyaknya uang</td>
             <td class="rcolon">:</td>
-            <td>{{ $view['receipt']['terbilang'] }}</td>
+            <td class="rvalue terbilang-value">{{ $view['receipt']['terbilang'] }}</td>
         </tr>
-        <tr>
-            <td class="rlabel">Untuk Pembayaran</td>
-            <td class="rcolon">:</td>
-            <td>
-                @if (!empty($view['receipt']['purpose_lines']))
-                    <ul class="receipt-list">
-                        @foreach ($view['receipt']['purpose_lines'] as $line)
-                            <li>{{ $line }}</li>
-                        @endforeach
-                    </ul>
-                @endif
-                @foreach ($view['receipt']['detail_lines'] as $line)
-                    <div>{{ $line }}</div>
-                @endforeach
-                @if (!empty($view['receipt']['invoice_number']))
-                    <div>Referensi Invoice : {{ $view['receipt']['invoice_number'] }}</div>
-                @endif
-                @if (!empty($view['receipt']['method_text']))
-                    <div>Metode Pembayaran : {{ $view['receipt']['method_text'] }}</div>
-                @endif
-            </td>
-        </tr>
-        <tr class="receipt-amount">
-            <td class="rlabel">Jumlah</td>
-            <td class="rcolon">:</td>
-            <td>{{ $view['receipt']['amount_text'] }}</td>
+        <tr class="receipt-blank">
+            <td class="rlabel"></td>
+            <td class="rcolon"></td>
+            <td class="rvalue"></td>
         </tr>
     </table>
 
-    @if (!empty($view['receipt']['note']))
-        <div class="receipt-note">Note : {!! nl2br(e($view['receipt']['note'])) !!}</div>
-    @endif
+    <div class="receipt-box">
+        <div class="receipt-box-title">Untuk Pembayaran :</div>
 
-    @if (!empty($view['receipt']['stamp_note']))
-        <div class="receipt-stamp-note">{{ $view['receipt']['stamp_note'] }}</div>
-    @endif
+        @if (!empty($view['receipt']['purpose_lines']))
+            <table class="receipt-purpose">
+                @foreach ($view['receipt']['purpose_lines'] as $line)
+                    <tr>
+                        <td class="purpose-text"><span class="dj-dot">&bull;</span> {{ $line }}</td>
+                        @if ($loop->first)
+                            <td class="purpose-amount">{{ $view['receipt']['amount_text'] }}</td>
+                        @else
+                            <td class="purpose-amount"></td>
+                        @endif
+                    </tr>
+                @endforeach
+            </table>
+        @endif
 
-    <table class="receipt-foot">
+        @foreach ($view['receipt']['detail_lines'] as $line)
+            <div class="receipt-detail">{{ $line }}</div>
+        @endforeach
+
+        @if (!empty($view['receipt']['invoice_number']))
+            <div class="receipt-meta">Referensi Invoice : {{ $view['receipt']['invoice_number'] }}</div>
+        @endif
+        @if (!empty($view['receipt']['method_text']))
+            <div class="receipt-meta">Metode Pembayaran : {{ $view['receipt']['method_text'] }}</div>
+        @endif
+    </div>
+
+    <table class="receipt-bottom">
         <tr>
-            <td></td>
-            <td class="receipt-sign">
+            <td class="receipt-bottom-left">
+                <table class="receipt-amount-row">
+                    <tr>
+                        <td class="receipt-amount-label">Jumlah :</td>
+                        <td class="receipt-amount-cell">
+                            <div class="receipt-amount-box"><span>{{ $view['receipt']['amount_text'] }}</span></div>
+                        </td>
+                    </tr>
+                </table>
+
+                @if (!empty($view['receipt']['note']))
+                    <div class="receipt-note">Note : {!! nl2br(e($view['receipt']['note'])) !!}</div>
+                @endif
+                @if (!empty($view['receipt']['stamp_note']))
+                    <div class="receipt-stamp-note">{{ $view['receipt']['stamp_note'] }}</div>
+                @endif
+            </td>
+            <td class="receipt-bottom-right">
                 @include('pdf.partials.signature', ['variant' => 'receipt'])
             </td>
         </tr>

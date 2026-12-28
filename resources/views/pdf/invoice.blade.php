@@ -5,107 +5,96 @@
     <title>{{ $view['title'] }} {{ $view['document']['number'] ?? '' }}</title>
     <style>
         @include('pdf.partials.styles')
-        .head-grid {
-            margin-bottom: 4pt;
-        }
-        .head-grid > tbody > tr > td {
-            vertical-align: top;
-        }
-        .head-left {
-            width: 58%;
-        }
-        .head-right {
-            width: 42%;
-        }
     </style>
 </head>
-<body>
+<body class="doc-invoice">
 @include('pdf.partials.watermark')
 
-@include('pdf.partials.kop', ['variant' => 'invoice'])
-
-<table class="head-grid">
+<table class="invoice-head">
     <tr>
-        <td class="head-left">
-            @include('pdf.partials.party', ['variant' => 'invoice'])
+        <td class="invoice-company">
+            @include('pdf.partials.kop', ['variant' => 'invoice'])
         </td>
-        <td class="head-right">
-            <div class="doc-title">{{ $view['title'] }}</div>
+        <td class="invoice-meta">
+            <div class="invoice-title">{{ $view['title'] }}</div>
             <table class="meta">
                 <tr>
-                    <td>Tanggal</td>
-                    <td>:</td>
-                    <td>{{ $view['document']['issued_on'] ?? '-' }}</td>
+                    <td class="label">Tanggal</td>
+                    <td class="colon">:</td>
+                    <td class="value">{{ $view['document']['issued_on'] ?? '-' }}</td>
                 </tr>
                 <tr>
-                    <td>No. Dokumen</td>
-                    <td>:</td>
-                    <td>{{ $view['document']['number'] ?? '-' }}</td>
+                    <td class="label">No. Dokumen</td>
+                    <td class="colon">:</td>
+                    <td class="value bold">{{ $view['document']['number'] ?? '-' }}</td>
                 </tr>
                 <tr>
-                    <td>Jatuh tempo</td>
-                    <td>:</td>
-                    <td>{{ $view['document']['due_on'] ?? '-' }}</td>
+                    <td class="label">Jatuh tempo</td>
+                    <td class="colon">:</td>
+                    <td class="value">{{ $view['document']['due_on'] ?? '-' }}</td>
                 </tr>
             </table>
         </td>
     </tr>
 </table>
 
-<table class="subject-table">
+@include('pdf.partials.rule', ['class' => 'invoice-rule'])
+
+@include('pdf.partials.party', ['variant' => 'invoice'])
+
+<table class="invoice-subject">
     <tr>
         <td class="label">Perihal</td>
-        <td>:</td>
-        <td>{{ $view['document']['subject'] ?? '-' }}</td>
+        <td class="value">: {{ $view['document']['subject'] ?? '-' }}</td>
     </tr>
     <tr>
         <td class="label">Lokasi pekerjaan</td>
-        <td>:</td>
-        <td>{{ $view['document']['job_location'] ?? '-' }}</td>
+        <td class="value">: {{ $view['document']['job_location'] ?? '-' }}</td>
     </tr>
 </table>
 
 @include('pdf.partials.items', ['variant' => 'invoice'])
 
-@include('pdf.partials.totals', ['variant' => 'invoice'])
-
-<table class="bottom-grid">
+<table class="invoice-after">
     <tr>
-        <td class="bottom-left">
-            <div class="terbilang">Terbilang (total) : {{ $view['totals']['terbilang'] }}</div>
+        <td class="invoice-left">
+            <div class="terbilang-label">Terbilang (total) :</div>
+            <div class="terbilang-value">{{ $view['totals']['terbilang'] }}</div>
 
-            <div class="bank-info">
-                <table>
-                    <tr>
-                        <td>{{ \App\Services\Documents\DocumentLabels::ACCOUNT_NAME }}</td>
-                        <td>:</td>
-                        <td>{{ $view['bank']['account_name'] ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>{{ \App\Services\Documents\DocumentLabels::BANK }}</td>
-                        <td>:</td>
-                        <td>{{ $view['bank']['bank'] ?? '-' }}</td>
-                    </tr>
-                    <tr>
-                        <td>{{ \App\Services\Documents\DocumentLabels::ACCOUNT_NUMBER }}</td>
-                        <td>:</td>
-                        <td>{{ $view['bank']['number'] ?? '-' }}</td>
-                    </tr>
-                </table>
-                <div class="small">Mohon cantumkan nomor dokumen pada berita transfer.</div>
-            </div>
+            <table class="bank-info">
+                <tr>
+                    <td class="label">{{ \App\Services\Documents\DocumentLabels::ACCOUNT_NAME }}</td>
+                    <td>: {{ $view['bank']['account_name'] ?? '-' }}</td>
+                </tr>
+                <tr>
+                    <td class="label">{{ \App\Services\Documents\DocumentLabels::BANK }}</td>
+                    <td>: {{ $view['bank']['bank'] ?? '-' }}</td>
+                </tr>
+                <tr>
+                    <td class="label">{{ \App\Services\Documents\DocumentLabels::ACCOUNT_NUMBER }}</td>
+                    <td>: {{ $view['bank']['number'] ?? '-' }}</td>
+                </tr>
+            </table>
+
+            <div class="invoice-small-note">Mohon cantumkan nomor dokumen pada berita transfer.</div>
 
             @if (!empty($view['document']['payment_terms']))
                 <div class="terms">Syarat : {!! nl2br(e($view['document']['payment_terms'])) !!}</div>
             @endif
-            @if (!empty($view['document']['warranty']))
-                <div class="terms">{!! nl2br(e($view['document']['warranty'])) !!}</div>
-            @endif
-            @if (!empty($view['document']['notes']))
-                <div class="terms">{!! nl2br(e($view['document']['notes'])) !!}</div>
+            @php
+                $warrantyText = trim((string) ($view['document']['warranty'] ?? ''));
+                $notesText = trim((string) ($view['document']['notes'] ?? ''));
+                if ($warrantyText !== '' && $notesText !== '' && mb_stripos($warrantyText, $notesText) !== false) {
+                    $notesText = '';
+                }
+                $guaranteeText = trim($warrantyText.($warrantyText !== '' && $notesText !== '' ? ' ' : '').$notesText);
+            @endphp
+            @if ($guaranteeText !== '')
+                <div class="terms terms-indent">{!! nl2br(e($guaranteeText)) !!}</div>
             @endif
         </td>
-        <td class="bottom-right">
+        <td class="invoice-right">
+            @include('pdf.partials.totals', ['variant' => 'invoice'])
             @include('pdf.partials.signature', ['variant' => 'invoice'])
         </td>
     </tr>

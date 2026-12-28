@@ -3,37 +3,22 @@
     $contact = $view['document']['contact'];
 @endphp
 @if ($variant === 'quote')
-    <div class="party">
+    <div class="quote-party">
         <div>Kepada Yth.</div>
-        <div><strong>{{ $client['name'] ?? '-' }}</strong></div>
+        <div class="party-name">{{ $client['name'] ?? '-' }}</div>
         <div>Up. {{ $contact['name'] ?? '-' }}</div>
         <div>di {{ $client['address'] ?? $view['place'] }}</div>
     </div>
 @else
-    <table class="party">
-        <tr>
-            <td class="party-label">Kepada</td>
-            <td class="party-colon">:</td>
-            <td><strong>{{ $client['name'] ?? '-' }}</strong></td>
-        </tr>
-        <tr>
-            <td></td>
-            <td></td>
-            <td>Up. {{ $contact['name'] ?? '-' }}</td>
-        </tr>
+    <div class="invoice-party">
+        <div>Kepada :</div>
+        <div class="party-name">{{ $client['name'] ?? '-' }}</div>
+        <div>Up. {{ $contact['name'] ?? '-' }}</div>
         @if (!empty($client['address']))
-            <tr>
-                <td></td>
-                <td></td>
-                <td>{{ $client['address'] }}</td>
-            </tr>
+            <div>{{ $client['address'] }}</div>
         @endif
         @if (!empty($contact['phone']))
-            <tr>
-                <td></td>
-                <td></td>
-                <td>Telp : {{ $contact['phone'] }}</td>
-            </tr>
+            <div>Telp : {{ $contact['phone'] }}</div>
         @endif
-    </table>
+    </div>
 @endif

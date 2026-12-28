@@ -2,16 +2,13 @@
     $profile = $view['profile'];
 @endphp
 @if ($variant === 'quote')
-    <div class="kop-center">
+    <div class="quote-head">
         @if (!empty($assets['logo']))
-            <div><img src="{{ $assets['logo'] }}" alt="Logo" style="max-height: 44pt;"></div>
+            <div class="company-logo"><img src="{{ $assets['logo'] }}" alt="Logo"></div>
         @endif
-        <div class="kop-name">{{ $profile['name'] }}</div>
-        <div class="kop-line">{{ $profile['address'] ?? '-' }}</div>
-        <div class="kop-line">
-            @if (!empty($profile['phone']))Telp. {{ $profile['phone'] }}@endif
-            @if (!empty($profile['phone']) && !empty($profile['email'])) &middot; @endif
-            @if (!empty($profile['email'])){{ $profile['email'] }}@endif
+        <div class="quote-company-name">{{ $profile['name'] }}</div>
+        <div class="quote-company-line">
+            {{ $profile['address'] ?? '-' }}@if (!empty($profile['phone'])) <span class="dj-dot">&middot;</span> Telp. {{ $profile['phone'] }}@endif @if (!empty($profile['email'])) <span class="dj-dot">&middot;</span> {{ $profile['email'] }}@endif
         </div>
     </div>
 @else
@@ -22,12 +19,18 @@
             @endif
             <td>
                 <div class="kop-name">{{ $profile['name'] }}</div>
-                <div class="kop-line">{{ $profile['address'] ?? '-' }}</div>
-                @if (!empty($profile['phone']))
-                    <div class="kop-line">Telp : {{ $profile['phone'] }}</div>
-                @endif
-                @if (!empty($profile['email']))
-                    <div class="kop-line">Email : {{ $profile['email'] }}</div>
+                @if ($variant === 'receipt')
+                    <div class="kop-line">
+                        {{ $profile['address'] ?? '-' }}@if (!empty($profile['phone'])) <span class="dj-dot">&middot;</span> Telp. {{ $profile['phone'] }}@endif @if (!empty($profile['email'])) <span class="dj-dot">&middot;</span> {{ $profile['email'] }}@endif
+                    </div>
+                @else
+                    <div class="kop-line company-line first">{{ $profile['address'] ?? '-' }}</div>
+                    @if (!empty($profile['phone']))
+                        <div class="kop-line company-line">Telp : {{ $profile['phone'] }}</div>
+                    @endif
+                    @if (!empty($profile['email']))
+                        <div class="kop-line company-line">Email : {{ $profile['email'] }}</div>
+                    @endif
                 @endif
             </td>
         </tr>

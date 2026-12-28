@@ -15,16 +15,16 @@ return [
     ],
 
     'margin' => [
-        'invoice' => '36pt 40pt 42pt 40pt',
-        'quote' => '36pt 44pt 42pt 44pt',
-        'receipt' => '24pt 28pt 24pt 28pt',
+        'invoice' => '38.7pt 42pt 20pt 42pt',
+        'quote' => '50pt 62pt 26pt 62pt',
+        'receipt' => '26pt 30pt 10pt 30pt',
     ],
 
     'place' => 'Jakarta',
 
     'disk' => 'private',
 
-    'font_family' => 'DejaVu Sans',
+    'font_family' => 'Helvetica',
 
     'asset_max_bytes' => 1_048_576,
 

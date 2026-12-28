@@ -279,6 +279,58 @@ class PdfTemplateTest extends TestCase
         $this->assertSame(1, count(Storage::disk('private')->allFiles()));
     }
 
+    public function test_invoice_catatan_yang_sudah_termuat_di_garansi_tidak_dicetak_ganda(): void
+    {
+        $snapshot = $this->invoiceSnapshot([
+            'document' => ['notes' => 'Software tidak termasuk garansi.'],
+        ]);
+
+        $pdf = app(DocumentPdfRenderer::class)->render(app(PdfPayloadBuilder::class)->build($snapshot));
+        $text = $this->normalize($this->pdfText($pdf));
+
+        $this->assertSame(1, substr_count($text, 'Software tidak termasuk garansi.'));
+        $this->assertStringContainsString('Garansi servis 30 hari. Software tidak termasuk garansi.', $text);
+    }
+
+    public function test_invoice_banyak_item_mengulang_header_dan_ringkasan_tetap_utuh(): void
+    {
+        $items = [];
+        for ($i = 1; $i <= 40; $i++) {
+            $items[] = [
+                'description' => 'Item uji nomor '.$i.' dengan uraian panjang untuk menguji pembungkusan baris pada tabel invoice agar tidak terpotong dan tetap rapi di halaman lanjutan',
+                'qty' => '1',
+                'unit' => 'unit',
+                'unit_price' => 125_000,
+                'amount' => 125_000,
+                'position' => $i,
+            ];
+        }
+
+        $snapshot = $this->invoiceSnapshot([
+            'items' => $items,
+            'totals' => [
+                'subtotal' => 5_000_000,
+                'discount' => 0,
+                'total' => 5_000_000,
+                'terbilang' => 'Lima juta rupiah',
+            ],
+        ]);
+        $snapshot['payments'] = [];
+        $snapshot['payment_summary'] = ['net' => 0, 'remaining' => 5_000_000];
+
+        $pdf = app(DocumentPdfRenderer::class)->render(app(PdfPayloadBuilder::class)->build($snapshot));
+
+        preg_match_all('/\/Type\s*\/Page\b/', $pdf, $matches);
+        $pageCount = count($matches[0]);
+        $this->assertGreaterThanOrEqual(2, $pageCount);
+
+        $text = $this->normalize($this->pdfText($pdf));
+        $this->assertSame($pageCount, substr_count($text, 'Harga satuan'));
+        $this->assertStringContainsString('TOTAL Rp 5.000.000', $text);
+        $this->assertStringContainsString('SISA TAGIHAN Rp 5.000.000', $text);
+        $this->assertStringContainsString('stempel dan tanda tangan', $text);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>
