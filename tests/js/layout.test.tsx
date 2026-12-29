@@ -50,7 +50,7 @@ describe('AppLayout', () => {
         expect(nav.className).toContain('hidden');
         expect(nav.className).toContain('lg:flex');
 
-        const links = Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href'));
+        const links = Array.from(nav.querySelectorAll('nav ul a')).map((link) => link.getAttribute('href'));
         expect(links).toEqual([
             '/beranda',
             '/jadwal',
@@ -87,6 +87,24 @@ describe('AppLayout', () => {
         const review = screen.getByText('Perlu ditinjau').closest('li');
         expect(review?.textContent).toContain('4');
         expect(review?.querySelector('.tabular-nums')?.textContent).toBe('4');
+    });
+
+    it('menampilkan kartu ringkasan hari ini di bawah menu sidebar', () => {
+        pageProps = { nav: { reviewCount: 6, todayScheduleCount: 4 } };
+
+        render(
+            <AppLayout reviewCount={6} currentPath="/dokumen">
+                <p>Konten</p>
+            </AppLayout>,
+        );
+
+        const summary = screen.getByRole('region', { name: 'Ringkasan hari ini' });
+        expect(summary).toHaveTextContent('Ringkasan hari ini');
+        expect(summary).toHaveTextContent('4 jadwal');
+        expect(summary).toHaveTextContent('6 perlu ditinjau');
+        expect(summary.className).toContain('from-primary');
+        expect(summary.className).toContain('to-primary-deep');
+        expect(screen.getByRole('link', { name: 'Buka jadwal' })).toHaveAttribute('href', '/jadwal');
     });
 
     it('melipat sidebar menjadi menu lipat di HP', () => {

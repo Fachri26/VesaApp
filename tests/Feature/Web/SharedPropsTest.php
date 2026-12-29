@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Web;
 
+use App\Enums\ScheduleStatus;
+use App\Models\Schedule;
 use App\Models\User;
+use App\Support\Wib;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -24,11 +27,13 @@ class SharedPropsTest extends TestCase
                 ->where('auth.user.name', 'Admin Uji')
                 ->where('auth.user.email', 'admin@contoh.test')
                 ->where('auth.user.role', 'admin')
-                ->where('nav.reviewCount', 0);
+                ->where('nav.reviewCount', 0)
+                ->where('nav.todayScheduleCount', 0);
 
             $props = $page->toArray()['props'];
 
             $this->assertSame([
+                'errors',
                 'auth',
                 'nav',
                 'bot',
@@ -41,9 +46,11 @@ class SharedPropsTest extends TestCase
             ], array_keys($props));
             $this->assertSame(['user'], array_keys($props['auth']));
             $this->assertSame(['id', 'name', 'email', 'role'], array_keys($props['auth']['user']));
-            $this->assertSame(['reviewCount'], array_keys($props['nav']));
+            $this->assertSame(['reviewCount', 'todayScheduleCount'], array_keys($props['nav']));
             $this->assertIsInt($props['nav']['reviewCount']);
             $this->assertSame(0, $props['nav']['reviewCount']);
+            $this->assertIsInt($props['nav']['todayScheduleCount']);
+            $this->assertSame(0, $props['nav']['todayScheduleCount']);
             $this->assertSame(['health'], array_keys($props['bot']));
             $this->assertSame(['warning'], array_keys($props['bot']['health']));
             $this->assertIsString($props['bot']['health']['warning']);
@@ -87,11 +94,45 @@ class SharedPropsTest extends TestCase
         $response->assertOk();
 
         $response->assertInertia(function ($page) {
-            $page->component('Auth/Login')->where('auth.user', null)->where('nav.reviewCount', 0);
+            $page->component('Auth/Login')
+                ->where('auth.user', null)
+                ->where('nav.reviewCount', 0)
+                ->where('nav.todayScheduleCount', 0);
 
             $props = $page->toArray()['props'];
-            $this->assertSame(['auth', 'nav'], array_keys($props));
+            $this->assertSame(['errors', 'auth', 'nav'], array_keys($props));
         });
+    }
+
+    public function test_today_schedule_count_only_counts_active_schedules_today_wib(): void
+    {
+        $this->withoutVite();
+        $admin = $this->admin();
+        $today = Wib::today();
+
+        Schedule::factory()->create([
+            'starts_at' => Wib::toUtc($today->setTime(9, 0)),
+            'status' => ScheduleStatus::Terjadwal->value,
+        ]);
+        Schedule::factory()->create([
+            'starts_at' => Wib::toUtc($today->setTime(23, 30)),
+            'status' => ScheduleStatus::Selesai->value,
+        ]);
+        Schedule::factory()->create([
+            'starts_at' => Wib::toUtc($today->setTime(11, 0)),
+            'status' => ScheduleStatus::Dibatalkan->value,
+        ]);
+        Schedule::factory()->create([
+            'starts_at' => Wib::toUtc($today->addDay()->setTime(0, 30)),
+            'status' => ScheduleStatus::Terjadwal->value,
+        ]);
+
+        $this->actingAs($admin)
+            ->get('/beranda')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('nav.todayScheduleCount', 2)
+                ->where('schedules', fn ($schedules) => count($schedules) === 2));
     }
 
     /**
