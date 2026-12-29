@@ -17,6 +17,7 @@ interface ConfirmDialogProps {
     requireReason?: boolean;
     reasonLabel?: string;
     reasonRequiredMessage?: string;
+    reasonMinLength?: number;
     children?: ReactNode;
     onConfirm: (reason: string) => void;
     onCancel: () => void;
@@ -33,6 +34,7 @@ export default function ConfirmDialog({
     requireReason = false,
     reasonLabel = 'Alasan',
     reasonRequiredMessage = 'Alasan wajib diisi sebelum melanjutkan.',
+    reasonMinLength = 0,
     children,
     onConfirm,
     onCancel,
@@ -75,13 +77,20 @@ export default function ConfirmDialog({
     }
 
     const handleConfirm = () => {
-        if (requireReason && reason.trim() === '') {
+        const trimmedReason = reason.trim();
+
+        if (requireReason && trimmedReason === '') {
+            setError(reasonRequiredMessage);
+            return;
+        }
+
+        if (requireReason && reasonMinLength > 0 && trimmedReason.length < reasonMinLength) {
             setError(reasonRequiredMessage);
             return;
         }
 
         setError(null);
-        onConfirm(reason.trim());
+        onConfirm(trimmedReason);
     };
 
     return (

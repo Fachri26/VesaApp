@@ -515,4 +515,56 @@ describe('Documents/ReceiptForm', () => {
             expect.objectContaining({ preserveScroll: true }),
         );
     });
+
+    it('kwitansi terkunci menampilkan tautan ke halaman detail', () => {
+        pageProps = {
+            auth,
+            nav: { reviewCount: 0 },
+            document: {
+                id: 88,
+                type: 'receipt',
+                number: 'KW-001/VC/XII/2026',
+                display_number: 'KW-001/VC/XII/2026',
+                status: 'Terbit',
+                version: 2,
+                locked: true,
+                is_draft: false,
+                is_unlocked: false,
+                can_finalize: false,
+                can_edit: false,
+                can_delete: false,
+                source: 'from_invoice',
+                subject: 'Pelunasan pembayaran invoice INV-2026-0041',
+                issued_on: '2026-12-25',
+                notes: null,
+                discount: 0,
+                total: 575_000,
+                client_id: 3,
+                contact_id: 4,
+                schedule_id: null,
+                client: { id: 3, name: 'Klinik Sehat' },
+                receipt_details: { payer_name: null, category: null, method: 'Campuran' },
+                linked_payments: [],
+                has_linked_payments: false,
+                items: [],
+                totals: { subtotal: 575_000, discount: 0, tax: 0, total: 575_000 },
+            },
+            type: 'receipt',
+            clients: [],
+            defaults: { issued_on: '2026-12-25', notes: null, discount: '0' },
+            categories: [
+                { value: 'penjualan_langsung', label: 'Penjualan langsung' },
+                { value: 'servis_langsung', label: 'Servis langsung' },
+            ],
+            itemTypes: [{ value: 'jasa', label: 'Jasa' }],
+            unitSuggestions: ['unit'],
+            itemSuggestions: [],
+            today: '2026-12-25',
+        };
+
+        render(<ReceiptForm />);
+
+        expect(screen.getByRole('link', { name: 'Lihat detail' })).toHaveAttribute('href', '/dokumen/88');
+        expect(screen.queryByRole('button', { name: 'Simpan draft' })).not.toBeInTheDocument();
+    });
 });

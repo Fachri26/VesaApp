@@ -162,6 +162,13 @@ describe('Documents/Show', () => {
             expect(dialog).toHaveTextContent('PDF dan snapshot versi lama tidak ditimpa atau dihapus');
 
             fireEvent.change(within(dialog).getByLabelText(/Alasan buka kunci/), {
+                target: { value: 'pendek' },
+            });
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, buka kunci invoice' }));
+            expect(postMock).not.toHaveBeenCalled();
+            expect(within(dialog).getByRole('alert')).toHaveTextContent('minimal 10 karakter');
+
+            fireEvent.change(within(dialog).getByLabelText(/Alasan buka kunci/), {
                 target: { value: 'Koreksi harga pekerjaan' },
             });
             fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, buka kunci invoice' }));
@@ -171,6 +178,48 @@ describe('Documents/Show', () => {
                 { reason: 'Koreksi harga pekerjaan' },
                 expect.objectContaining({ preserveScroll: true }),
             );
+        } finally {
+            Object.assign(props.document, original);
+        }
+    });
+
+    it('menampilkan pesan galat server saat buka kunci ditolak', () => {
+        const original = { ...props.document };
+
+        try {
+            Object.assign(props.document, {
+                number: 'INV-2026-0041',
+                display_number: 'INV-2026-0041',
+                status: 'Dibayar sebagian',
+                version: 2,
+                locked: true,
+                is_draft: false,
+                can_finalize: false,
+                can_edit: false,
+                can_unlock: true,
+                can_replace: false,
+                finalized_at: '2026-12-12T02:42:00Z',
+                finalized_by: 'admin@contoh.test',
+            });
+
+            postMock.mockImplementationOnce(
+                (_url: string, _data: unknown, options: { onError?: (errors: Record<string, string>) => void; onFinish?: () => void }) => {
+                    options.onError?.({ reason: 'Alasan minimal 10 karakter.' });
+                    options.onFinish?.();
+                },
+            );
+
+            render(<DocumentShow />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Buka kunci' }));
+            const dialog = screen.getByRole('dialog');
+            fireEvent.change(within(dialog).getByLabelText(/Alasan buka kunci/), {
+                target: { value: 'Alasan sudah cukup panjang' },
+            });
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Ya, buka kunci invoice' }));
+
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+            expect(screen.getByRole('alert')).toHaveTextContent('Alasan minimal 10 karakter.');
         } finally {
             Object.assign(props.document, original);
         }

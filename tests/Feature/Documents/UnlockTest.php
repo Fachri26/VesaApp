@@ -289,6 +289,13 @@ class UnlockTest extends TestCase
             ->assertRedirect("/dokumen/{$invoice->id}")
             ->assertSessionHasErrors('reason');
 
+        $this->actingAs($admin)
+            ->followingRedirects()
+            ->from("/dokumen/{$invoice->id}")
+            ->post("/dokumen/{$invoice->id}/buka-kunci", ['reason' => 'pendek'])
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('errors.reason', 'Alasan minimal 10 karakter.'));
+
         $invoice->refresh();
         $this->assertSame(2, $invoice->version);
         $this->assertNull($invoice->unlocked_at);

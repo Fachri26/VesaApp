@@ -272,13 +272,7 @@ export default function DocumentsIndex() {
                         ]}
                         rows={documents.data}
                         rowKey={(row) => row.id}
-                        onRowClick={(row) =>
-                            router.visit(
-                                row.type === 'receipt'
-                                    ? `/dokumen/kwitansi/${row.id}/ubah`
-                                    : `/dokumen/${row.id}/ubah`,
-                            )
-                        }
+                        onRowClick={(row) => router.visit(`/dokumen/${row.id}`)}
                     />
 
                     <Pagination

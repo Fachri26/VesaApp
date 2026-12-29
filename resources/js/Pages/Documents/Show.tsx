@@ -1018,6 +1018,7 @@ export default function DocumentShow() {
                     requireReason
                     reasonLabel="Alasan buka kunci"
                     reasonRequiredMessage="Alasan wajib diisi minimal 10 karakter."
+                    reasonMinLength={10}
                     onConfirm={submitUnlock}
                     onCancel={() => {
                         if (!unlocking) {
@@ -1058,7 +1059,8 @@ export default function DocumentShow() {
                     processing={replacing}
                     requireReason
                     reasonLabel="Alasan penggantian"
-                    reasonRequiredMessage="Alasan wajib diisi."
+                    reasonRequiredMessage="Alasan wajib diisi minimal 10 karakter."
+                    reasonMinLength={10}
                     onConfirm={submitReplace}
                     onCancel={() => {
                         if (!replacing) {
@@ -1138,6 +1140,7 @@ export default function DocumentShow() {
                 requireReason
                 reasonLabel="Alasan pembalikan"
                 reasonRequiredMessage="Alasan wajib diisi minimal 10 karakter."
+                reasonMinLength={10}
                 onConfirm={submitReverse}
                 onCancel={() => {
                     if (!reversing) {

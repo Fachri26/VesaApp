@@ -61,7 +61,7 @@ class ReceiptFromPaymentsTest extends TestCase
         ]);
 
         $receipt = Document::query()->where('type', 'receipt')->firstOrFail();
-        $response->assertRedirect("/dokumen/kwitansi/{$receipt->id}/ubah");
+        $response->assertRedirect('/dokumen?tab=kwitansi');
         $response->assertSessionHas('status', 'Draft kwitansi berhasil dibuat dari pembayaran.');
 
         $this->assertSame('Draft', $receipt->status?->value);
@@ -161,7 +161,7 @@ class ReceiptFromPaymentsTest extends TestCase
             'subject' => 'Kwitansi DP servis',
             'notes' => 'Catatan DP',
         ]);
-        $update->assertRedirect("/dokumen/kwitansi/{$receipt->id}/ubah");
+        $update->assertRedirect('/dokumen?tab=kwitansi');
 
         $receipt->refresh();
         $this->assertSame(2, (int) $receipt->version);

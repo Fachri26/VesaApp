@@ -170,9 +170,10 @@ class DocumentController extends Controller
     {
         $document = $this->drafts->create($request->validated(), $request->user());
         $label = $document->type === DocumentType::Quote ? 'penawaran' : 'invoice';
+        $tab = self::TYPE_TABS[$document->type?->value ?? (string) $document->type] ?? 'invoice';
 
         return redirect()
-            ->route('documents.edit', $document)
+            ->route('documents.index', ['tab' => $tab])
             ->with('status', "Draft {$label} berhasil disimpan.");
     }
 
@@ -216,6 +217,14 @@ class DocumentController extends Controller
         $message = $updatedStatus === DocumentStatus::Draft->value
             ? 'Draft berhasil diperbarui.'
             : 'Perubahan dokumen tersimpan. Finalkan ulang untuk mengunci kembali.';
+
+        if ($updatedStatus === DocumentStatus::Draft->value) {
+            $tab = self::TYPE_TABS[$updated->type?->value ?? (string) $updated->type] ?? 'invoice';
+
+            return redirect()
+                ->route('documents.index', ['tab' => $tab])
+                ->with('status', $message);
+        }
 
         return redirect()
             ->route('documents.edit', $updated)

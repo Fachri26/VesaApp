@@ -301,6 +301,36 @@ describe('ConfirmDialog', () => {
         expect(screen.getByRole('button', { name: 'Batal' })).toBeDisabled();
     });
 
+    it('menolak alasan yang lebih pendek dari batas minimal', async () => {
+        const user = userEvent.setup();
+        const onConfirm = vi.fn();
+
+        render(
+            <ConfirmDialog
+                open
+                title="Buka kunci invoice INV-12?"
+                description="Membuka kunci memungkinkan perubahan pada dokumen final."
+                confirmLabel="Buka kunci"
+                requireReason
+                reasonRequiredMessage="Alasan wajib diisi minimal 10 karakter."
+                reasonMinLength={10}
+                onConfirm={onConfirm}
+                onCancel={() => undefined}
+            />,
+        );
+
+        await user.type(screen.getByLabelText(/Alasan/), 'pendek');
+        await user.click(screen.getByRole('button', { name: 'Buka kunci' }));
+
+        expect(onConfirm).not.toHaveBeenCalled();
+        expect(screen.getByRole('alert')).toHaveTextContent('minimal 10 karakter');
+
+        await user.type(screen.getByLabelText(/Alasan/), ' ditambah');
+        await user.click(screen.getByRole('button', { name: 'Buka kunci' }));
+
+        expect(onConfirm).toHaveBeenCalledWith('pendek ditambah');
+    });
+
     it('tidak merender apa pun saat tertutup', () => {
         render(
             <ConfirmDialog
