@@ -279,6 +279,48 @@ class PdfTemplateTest extends TestCase
         $this->assertSame(1, count(Storage::disk('private')->allFiles()));
     }
 
+    public function test_kwitansi_stempel_di_atas_tanda_tangan_dengan_pusat_dan_ukuran_sama(): void
+    {
+        $view = app(PdfPayloadBuilder::class)->build($this->receiptSnapshot());
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+        $dataUri = 'data:image/png;base64,'.base64_encode($png);
+
+        $html = view('pdf.receipt', [
+            'view' => $view,
+            'assets' => ['logo' => null, 'stamp' => $dataUri, 'signature' => $dataUri],
+            'margin' => '36pt 40pt 42pt 40pt',
+        ])->render();
+
+        $dom = new \DOMDocument;
+        @$dom->loadHTML($html);
+        $xpath = new \DOMXPath($dom);
+
+        $area = $xpath->query('//td[contains(concat(" ", normalize-space(@class), " "), " receipt-bottom-right ")]//div[contains(concat(" ", normalize-space(@class), " "), " signature-area ")]');
+        $this->assertNotFalse($area);
+        $this->assertSame(1, $area->length);
+
+        $classes = [];
+        foreach ($xpath->query('.//img', $area->item(0)) ?: [] as $image) {
+            $this->assertInstanceOf(\DOMElement::class, $image);
+            $classes[] = trim($image->getAttribute('class'));
+        }
+
+        $this->assertSame(['signature', 'stamp'], $classes);
+
+        foreach (['img.stamp', 'img.signature'] as $selector) {
+            $pattern = '/\.receipt-bottom-right \.signature-area '.preg_quote($selector, '/').'\s*\{([^}]*)\}/s';
+            $this->assertMatchesRegularExpression($pattern, $html);
+            preg_match($pattern, $html, $matches);
+            $rule = $matches[1];
+
+            $this->assertStringContainsString('left: 50%;', $rule);
+            $this->assertStringContainsString('margin-left: -27pt;', $rule);
+            $this->assertStringContainsString('top: -8pt;', $rule);
+            $this->assertStringContainsString('max-height: 54pt;', $rule);
+            $this->assertStringContainsString('max-width: 54pt;', $rule);
+        }
+    }
+
     public function test_invoice_catatan_yang_sudah_termuat_di_garansi_tidak_dicetak_ganda(): void
     {
         $snapshot = $this->invoiceSnapshot([

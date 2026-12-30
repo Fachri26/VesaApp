@@ -6,6 +6,7 @@ use App\Models\BusinessProfile;
 use App\Models\Document;
 use App\Models\Payment;
 use App\Models\Setting;
+use App\Models\Unit;
 use App\Policies\BusinessProfilePolicy;
 use App\Policies\CashReportPolicy;
 use App\Policies\DashboardPolicy;
@@ -17,6 +18,7 @@ use App\Policies\ReceivablePolicy;
 use App\Policies\ReplayPolicy;
 use App\Policies\ReviewPolicy;
 use App\Policies\SettingsPolicy;
+use App\Policies\UnitPolicy;
 use App\Services\Conflicts\ConflictRegistry;
 use App\Services\Conflicts\Handlers\K11Handler;
 use App\Services\Conflicts\Handlers\K1Handler;
@@ -90,6 +92,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(DataExportPolicy::class, DataExportPolicy::class);
         Gate::policy(ReceivablePolicy::class, ReceivablePolicy::class);
         Gate::policy(DashboardPolicy::class, DashboardPolicy::class);
+        Gate::policy(Unit::class, UnitPolicy::class);
+        Gate::policy(UnitPolicy::class, UnitPolicy::class);
 
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K1Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K2Handler::class));
