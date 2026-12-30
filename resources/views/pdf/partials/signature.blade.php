@@ -32,11 +32,11 @@
 @elseif ($variant === 'receipt')
     <div class="receipt-sign-date">{{ $view['place'] }}, {{ $view['receipt']['date_text'] ?? '-' }}</div>
     <div class="signature-area">
-        @if (!empty($assets['stamp']))
-            <img class="stamp" src="{{ $assets['stamp'] }}" alt="Stempel">
-        @endif
         @if (!empty($assets['signature']))
             <img class="signature" src="{{ $assets['signature'] }}" alt="Tanda tangan">
+        @endif
+        @if (!empty($assets['stamp']))
+            <img class="stamp" src="{{ $assets['stamp'] }}" alt="Stempel">
         @endif
         @if (!$hasAssets)
             <div class="signature-placeholder">[ stempel dan tanda tangan ]</div>

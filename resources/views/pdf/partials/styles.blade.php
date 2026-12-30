@@ -1212,20 +1212,20 @@ body.doc-receipt .watermark-paid {
     position: absolute;
     left: 50%;
     right: auto;
-    margin-left: -45pt;
-    top: 0;
-    max-height: 38pt;
-    max-width: 60pt;
+    margin-left: -27pt;
+    top: -8pt;
+    max-height: 54pt;
+    max-width: 54pt;
 }
 
 .receipt-bottom-right .signature-area img.signature {
     position: absolute;
     left: 50%;
     right: auto;
-    margin-left: -10pt;
-    top: 0;
-    max-height: 34pt;
-    max-width: 80pt;
+    margin-left: -27pt;
+    top: -8pt;
+    max-height: 54pt;
+    max-width: 54pt;
 }
 
 .receipt-bottom-right .signature-placeholder {
