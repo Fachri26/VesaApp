@@ -10,4 +10,5 @@ enum EntryType: string
     case Document = 'document';
     case Client = 'client';
     case Payment = 'payment';
+    case Unit = 'unit';
 }
