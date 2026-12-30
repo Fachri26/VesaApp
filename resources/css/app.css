@@ -68,13 +68,6 @@
 
     --shadow-card: 0 1px 2px rgb(19 26 43 / 0.04), 0 8px 24px -12px rgb(19 26 43 / 0.1);
     --shadow-pop: 0 0 0 1px #e1e6ee, 0 24px 60px -20px rgb(19 26 43 / 0.35);
-
-    --spacing-xs: 4px;
-    --spacing-sm: 8px;
-    --spacing-md: 12px;
-    --spacing-lg: 16px;
-    --spacing-xl: 20px;
-    --spacing-2xl: 24px;
 }
 
 :root {

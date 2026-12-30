@@ -67,6 +67,7 @@ export default function AppLayout({
     const pageProps = usePage<PageProps>().props;
     const botWarning = pageProps.bot?.health?.warning ?? null;
     const botKnown = pageProps.bot !== undefined;
+    const todayScheduleCount = pageProps.nav?.todayScheduleCount ?? 0;
 
     const logout = () => {
         router.post('/logout');
@@ -170,6 +171,54 @@ export default function AppLayout({
                         })}
                     </ul>
                 </nav>
+
+                <section
+                    aria-label="Ringkasan hari ini"
+                    className="relative mx-4 mb-4 shrink-0 overflow-hidden rounded-card bg-gradient-to-b from-primary to-primary-deep p-4"
+                >
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -bottom-7 -right-3.5 h-[92px] w-[92px] rounded-full bg-accent/20"
+                    />
+                    <div className="relative">
+                        <div className="flex items-center gap-2">
+                            <span
+                                aria-hidden="true"
+                                className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-accent-soft text-primary"
+                            >
+                                <svg
+                                    width="12"
+                                    height="9"
+                                    viewBox="0 0 12 9"
+                                    fill="none"
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        d="M1 4.5L4.5 8L11 1"
+                                        stroke="currentColor"
+                                        strokeWidth="1.75"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                    />
+                                </svg>
+                            </span>
+                            <p className="text-xs font-semibold leading-4 text-accent-soft">Ringkasan hari ini</p>
+                        </div>
+                        <p className="mt-2 text-2xl font-semibold leading-7 tabular-nums text-white">
+                            {todayScheduleCount} jadwal
+                        </p>
+                        <p className="mt-1 text-xs leading-4 tabular-nums text-accent-soft">
+                            {reviewCount} perlu ditinjau
+                        </p>
+                        <Link
+                            href="/jadwal"
+                            onClick={() => setMenuOpen(false)}
+                            className="mt-2 flex h-7 w-full items-center justify-center rounded-pill bg-accent-soft text-xs font-semibold leading-4 text-primary-deep transition-colors duration-150 hover:bg-white"
+                        >
+                            Buka jadwal
+                        </Link>
+                    </div>
+                </section>
 
                 <div className="mx-6 h-px bg-outline" />
                 <div className="p-3">

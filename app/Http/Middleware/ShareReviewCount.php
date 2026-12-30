@@ -2,7 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\ScheduleStatus;
+use App\Models\Schedule;
 use App\Services\Review\ReviewQueue;
+use App\Support\Wib;
 use Closure;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -20,10 +23,23 @@ class ShareReviewCount
             Inertia::share([
                 'nav' => [
                     'reviewCount' => $this->queue->counts()['total'],
+                    'todayScheduleCount' => $this->todayScheduleCount(),
                 ],
             ]);
         }
 
         return $next($request);
+    }
+
+    private function todayScheduleCount(): int
+    {
+        $today = Wib::today();
+
+        return Schedule::query()
+            ->whereNull('deleted_at')
+            ->where('status', '!=', ScheduleStatus::Dibatalkan->value)
+            ->where('starts_at', '>=', Wib::toUtc($today))
+            ->where('starts_at', '<', Wib::toUtc($today->addDay()))
+            ->count();
     }
 }

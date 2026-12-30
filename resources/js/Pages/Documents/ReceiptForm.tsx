@@ -362,11 +362,26 @@ export default function ReceiptForm() {
                         : 'Kwitansi langsung untuk penjualan atau servis tanpa invoice. Pembayaran dicatat saat Finalkan.'
                 }
                 actions={
-                    !locked ? (
-                        <Button type="submit" form="receipt-form" loading={form.processing} disabled={form.processing}>
-                            Simpan draft
-                        </Button>
-                    ) : undefined
+                    <>
+                        {editing && document ? (
+                            <Link
+                                href={`/dokumen/${document.id}`}
+                                className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-outline-input bg-surface px-4 text-label text-text transition-colors duration-150 hover:bg-surface-muted"
+                            >
+                                Lihat detail
+                            </Link>
+                        ) : null}
+                        {!locked ? (
+                            <Button
+                                type="submit"
+                                form="receipt-form"
+                                loading={form.processing}
+                                disabled={form.processing}
+                            >
+                                Simpan draft
+                            </Button>
+                        ) : null}
+                    </>
                 }
             />
 

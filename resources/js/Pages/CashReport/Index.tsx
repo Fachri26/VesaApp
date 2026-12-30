@@ -68,10 +68,66 @@ interface Props extends PageProps {
     errors?: Record<string, string>;
 }
 
+const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+const WEEK_RANGES = [
+    { start: 1, end: 7 },
+    { start: 8, end: 14 },
+    { start: 15, end: 21 },
+    { start: 22, end: 31 },
+];
+
+interface WeeklyPoint {
+    label: string;
+    income: number;
+    expense: number;
+}
+
 function toDisplayNumber(value: string): number {
     const parsed = Number(value);
 
     return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function buildWeeklyPoints(report: CashReportData): WeeklyPoint[] {
+    const monthShort = BULAN_PENDEK[report.month - 1] ?? '';
+    const lastDay = report.daily.reduce((max, point) => Math.max(max, point.day), 0) || 31;
+
+    return WEEK_RANGES.map((range) => {
+        const end = Math.min(range.end, lastDay);
+        let income = 0;
+        let expense = 0;
+
+        for (const point of report.daily) {
+            if (point.day >= range.start && point.day <= end) {
+                income += toDisplayNumber(point.income);
+                expense += toDisplayNumber(point.expense);
+            }
+        }
+
+        return {
+            label: `${range.start}-${end} ${monthShort}`.trim(),
+            income,
+            expense,
+        };
+    });
+}
+
+function barPath(x: number, y: number, width: number, height: number, bottom: number): string {
+    if (height <= 0) {
+        return '';
+    }
+
+    const radius = Math.min(4, height, width / 2);
+    return [
+        `M ${x} ${bottom}`,
+        `V ${y + radius}`,
+        `Q ${x} ${y} ${x + radius} ${y}`,
+        `H ${x + width - radius}`,
+        `Q ${x + width} ${y} ${x + width} ${y + radius}`,
+        `V ${bottom}`,
+        'Z',
+    ].join(' ');
 }
 
 export default function CashReportIndex() {
@@ -82,14 +138,21 @@ export default function CashReportIndex() {
         router.get('/rekap-kas', { bulan: target }, { preserveState: true, preserveScroll: true, replace: true });
     };
 
-    const maxValue = report.daily.reduce((max, point) => {
-        return Math.max(max, toDisplayNumber(point.income), toDisplayNumber(point.expense));
+    const weeklyPoints = buildWeeklyPoints(report);
+    const maxValue = weeklyPoints.reduce((max, point) => {
+        return Math.max(max, point.income, point.expense);
     }, 0);
-    const chartMax = maxValue > 0 ? maxValue : 1;
-    const chartHeight = 160;
-    const barGap = 1;
-    const dayWidth = 720 / Math.max(report.daily.length, 1);
-    const barWidth = Math.max(1, (dayWidth - barGap * 2) / 2);
+    const chartMax = maxValue > 0 ? Math.ceil(maxValue / 2) * 2 : 1;
+
+    const plotLeft = 58;
+    const plotRight = 670;
+    const plotTop = 14;
+    const plotBottom = 238;
+    const plotHeight = plotBottom - plotTop;
+    const groupWidth = (plotRight - plotLeft) / Math.max(weeklyPoints.length, 1);
+    const barWidth = 34;
+    const barGap = 8;
+    const gridTicks = [chartMax, chartMax / 2, 0];
 
     const categoryColumns: TableColumn<CategoryRow>[] = [
         { key: 'name', header: 'Kategori' },
@@ -190,15 +253,22 @@ export default function CashReportIndex() {
                 <section aria-labelledby="cash-chart-title" className="rounded-card border border-outline bg-surface p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <h2 id="cash-chart-title" className="text-section-title text-text">
-                            Arus kas harian
+                            Arus kas mingguan
                         </h2>
                         <div className="flex items-center gap-4 text-table text-text-muted">
                             <span className="inline-flex items-center gap-1.5">
-                                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-pill bg-success-fg" />
+                                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-pill bg-primary" />
                                 Uang masuk
                             </span>
                             <span className="inline-flex items-center gap-1.5">
-                                <span aria-hidden="true" className="inline-block h-2 w-2 rounded-pill bg-danger-solid" />
+                                <span
+                                    aria-hidden="true"
+                                    className="inline-block h-2 w-2 rounded-pill"
+                                    style={{
+                                        backgroundImage:
+                                            'repeating-linear-gradient(135deg, #E6F4FD 0 1.5px, #7CC7F0 1.5px 3px)',
+                                    }}
+                                />
                                 Uang keluar
                             </span>
                         </div>
@@ -210,24 +280,55 @@ export default function CashReportIndex() {
                         <div className="overflow-x-auto">
                             <svg
                                 key={report.label}
-                                viewBox={`0 0 720 ${chartHeight + 24}`}
+                                viewBox="0 0 680 280"
                                 role="img"
-                                aria-label={`Grafik batang arus kas harian ${report.label}`}
-                                className="h-56 w-full min-w-[600px]"
+                                aria-label={`Grafik batang arus kas mingguan ${report.label}`}
+                                className="h-auto w-full min-w-[520px]"
                             >
-                                <line
-                                    x1="0"
-                                    y1={chartHeight}
-                                    x2="720"
-                                    y2={chartHeight}
-                                    stroke="currentColor"
-                                    className="text-outline"
-                                />
-                                {report.daily.map((point, index) => {
-                                    const incomeHeight = (toDisplayNumber(point.income) / chartMax) * chartHeight;
-                                    const expenseHeight = (toDisplayNumber(point.expense) / chartMax) * chartHeight;
-                                    const x = index * dayWidth + barGap;
-                                    const showLabel = point.day === 1 || point.day % 5 === 0;
+                                <defs>
+                                    <pattern
+                                        id="cash-expense-stripes"
+                                        width="8"
+                                        height="8"
+                                        patternUnits="userSpaceOnUse"
+                                        patternTransform="rotate(45)"
+                                    >
+                                        <rect width="8" height="8" fill="currentColor" className="text-accent-soft" />
+                                        <rect width="4" height="8" fill="currentColor" className="text-accent" />
+                                    </pattern>
+                                </defs>
+                                {gridTicks.map((tick, index) => {
+                                    const y = plotTop + (plotHeight / (gridTicks.length - 1)) * index;
+                                    return (
+                                        <g key={tick}>
+                                            <line
+                                                x1={plotLeft}
+                                                y1={y}
+                                                x2={plotRight}
+                                                y2={y}
+                                                stroke="currentColor"
+                                                strokeWidth="1"
+                                                className="text-outline"
+                                            />
+                                            <text
+                                                x={plotLeft - 6}
+                                                y={y + 4}
+                                                textAnchor="end"
+                                                fontSize="12"
+                                                fill="currentColor"
+                                                className="text-text-muted"
+                                            >
+                                                {formatRupiah(tick)}
+                                            </text>
+                                        </g>
+                                    );
+                                })}
+                                {weeklyPoints.map((point, index) => {
+                                    const center = plotLeft + groupWidth * (index + 0.5);
+                                    const incomeX = center - barWidth - barGap / 2;
+                                    const expenseX = center + barGap / 2;
+                                    const incomeHeight = (point.income / chartMax) * plotHeight;
+                                    const expenseHeight = (point.expense / chartMax) * plotHeight;
 
                                     const barMotion = {
                                         initial: { scaleY: 0 },
@@ -235,47 +336,54 @@ export default function CashReportIndex() {
                                         transition: {
                                             duration: 0.35,
                                             ease: EASE_OUT,
-                                            delay: Math.min(index * 0.008, 0.12),
+                                            delay: Math.min(index * 0.04, 0.16),
                                         },
                                         style: { transformBox: 'fill-box' as const, transformOrigin: 'bottom' },
                                     };
 
                                     return (
-                                        <g key={point.date}>
-                                            <motion.rect
-                                                x={x}
-                                                y={chartHeight - incomeHeight}
-                                                width={barWidth}
-                                                height={Math.max(incomeHeight, 0)}
-                                                fill="currentColor"
-                                                className="text-success-fg"
-                                                {...barMotion}
-                                            >
-                                                <title>{`${point.day}: masuk ${formatRupiah(point.income)}`}</title>
-                                            </motion.rect>
-                                            <motion.rect
-                                                x={x + barWidth}
-                                                y={chartHeight - expenseHeight}
-                                                width={barWidth}
-                                                height={Math.max(expenseHeight, 0)}
-                                                fill="currentColor"
-                                                className="text-danger-solid"
-                                                {...barMotion}
-                                            >
-                                                <title>{`${point.day}: keluar ${formatRupiah(point.expense)}`}</title>
-                                            </motion.rect>
-                                            {showLabel ? (
-                                                <text
-                                                    x={x + barWidth}
-                                                    y={chartHeight + 16}
-                                                    textAnchor="middle"
-                                                    fontSize="10"
+                                        <g key={point.label}>
+                                            {incomeHeight > 0 ? (
+                                                <motion.path
+                                                    d={barPath(
+                                                        incomeX,
+                                                        plotBottom - incomeHeight,
+                                                        barWidth,
+                                                        incomeHeight,
+                                                        plotBottom,
+                                                    )}
                                                     fill="currentColor"
-                                                    className="text-text-muted"
+                                                    className="text-primary"
+                                                    {...barMotion}
                                                 >
-                                                    {point.day}
-                                                </text>
+                                                    <title>{`${point.label}: masuk ${formatRupiah(point.income)}`}</title>
+                                                </motion.path>
                                             ) : null}
+                                            {expenseHeight > 0 ? (
+                                                <motion.path
+                                                    d={barPath(
+                                                        expenseX,
+                                                        plotBottom - expenseHeight,
+                                                        barWidth,
+                                                        expenseHeight,
+                                                        plotBottom,
+                                                    )}
+                                                    fill="url(#cash-expense-stripes)"
+                                                    {...barMotion}
+                                                >
+                                                    <title>{`${point.label}: keluar ${formatRupiah(point.expense)}`}</title>
+                                                </motion.path>
+                                            ) : null}
+                                            <text
+                                                x={center}
+                                                y={plotBottom + 24}
+                                                textAnchor="middle"
+                                                fontSize="13"
+                                                fill="currentColor"
+                                                className="text-text-muted"
+                                            >
+                                                {point.label}
+                                            </text>
                                         </g>
                                     );
                                 })}

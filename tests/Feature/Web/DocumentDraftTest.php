@@ -37,7 +37,9 @@ class DocumentDraftTest extends TestCase
             ],
         ]);
 
-        $this->actingAs($admin)->post('/dokumen', $payload)->assertRedirect();
+        $this->actingAs($admin)
+            ->post('/dokumen', $payload)
+            ->assertRedirect(route('documents.index', ['tab' => 'invoice']));
 
         $document = Document::query()->firstOrFail();
         $this->assertSame(DocumentType::Invoice, $document->type);
@@ -141,7 +143,7 @@ class DocumentDraftTest extends TestCase
 
         $this->actingAs($admin)
             ->put("/dokumen/{$document->id}", $updatePayload)
-            ->assertRedirect(route('documents.edit', $document));
+            ->assertRedirect(route('documents.index', ['tab' => 'invoice']));
 
         $document->refresh();
         $this->assertSame(2, $document->version);

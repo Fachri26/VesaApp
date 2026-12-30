@@ -531,7 +531,7 @@ class UnbilledTest extends TestCase
                     ],
                 ],
             ]))
-            ->assertRedirect(route('documents.edit', $draft));
+            ->assertRedirect(route('documents.index', ['tab' => 'invoice']));
 
         $this->assertSame((int) $itemFirst->id, $first->fresh()?->document_item_id);
         $this->assertNull($second->fresh()?->document_item_id);

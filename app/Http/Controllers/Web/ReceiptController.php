@@ -60,7 +60,7 @@ class ReceiptController extends Controller
         Inertia::flash('status', $message);
 
         return redirect()
-            ->route('receipts.edit', $receipt)
+            ->route('documents.index', ['tab' => 'kwitansi'])
             ->with('status', $message);
     }
 
@@ -80,7 +80,7 @@ class ReceiptController extends Controller
         Inertia::flash('status', $message);
 
         return redirect()
-            ->route('receipts.edit', $receipt)
+            ->route('documents.index', ['tab' => 'kwitansi'])
             ->with('status', $message);
     }
 
@@ -117,6 +117,12 @@ class ReceiptController extends Controller
             : 'Perubahan kwitansi tersimpan. Finalkan ulang untuk mengunci kembali.';
 
         Inertia::flash('status', $message);
+
+        if ($updatedStatus === DocumentStatus::Draft->value) {
+            return redirect()
+                ->route('documents.index', ['tab' => 'kwitansi'])
+                ->with('status', $message);
+        }
 
         return redirect()
             ->route('receipts.edit', $updated)

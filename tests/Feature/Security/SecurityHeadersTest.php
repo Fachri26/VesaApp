@@ -86,6 +86,7 @@ class SecurityHeadersTest extends TestCase
 
             $props = $page->toArray()['props'];
             $this->assertSame([
+                'errors',
                 'auth',
                 'nav',
                 'bot',
@@ -97,7 +98,7 @@ class SecurityHeadersTest extends TestCase
                 'supplier_debt',
             ], array_keys($props));
             $this->assertSame(['id', 'name', 'email', 'role'], array_keys($props['auth']['user']));
-            $this->assertSame(['reviewCount'], array_keys($props['nav']));
+            $this->assertSame(['reviewCount', 'todayScheduleCount'], array_keys($props['nav']));
             $this->assertSame(['health'], array_keys($props['bot']));
             $this->assertSame(['warning'], array_keys($props['bot']['health']));
         });

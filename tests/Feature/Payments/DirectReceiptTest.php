@@ -56,7 +56,7 @@ class DirectReceiptTest extends TestCase
 
         $response = $this->actingAs($admin)->post('/dokumen/kwitansi', $this->directPayload());
         $receipt = Document::query()->where('type', 'receipt')->firstOrFail();
-        $response->assertRedirect("/dokumen/kwitansi/{$receipt->id}/ubah");
+        $response->assertRedirect('/dokumen?tab=kwitansi');
         $response->assertSessionHas('status', 'Draft kwitansi berhasil disimpan.');
 
         $this->assertSame('Draft', $receipt->status?->value);
@@ -214,7 +214,7 @@ class DirectReceiptTest extends TestCase
             ],
         ]);
 
-        $update->assertRedirect("/dokumen/kwitansi/{$receipt->id}/ubah");
+        $update->assertRedirect('/dokumen?tab=kwitansi');
         $update->assertSessionHas('status', 'Draft kwitansi berhasil diperbarui.');
 
         $receipt->refresh();

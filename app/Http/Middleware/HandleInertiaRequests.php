@@ -23,7 +23,7 @@ class HandleInertiaRequests extends Middleware
     {
         $user = $request->user();
 
-        return [
+        return array_merge(parent::share($request), [
             'auth' => [
                 'user' => $user ? [
                     'id' => (int) $user->id,
@@ -34,7 +34,8 @@ class HandleInertiaRequests extends Middleware
             ],
             'nav' => [
                 'reviewCount' => 0,
+                'todayScheduleCount' => 0,
             ],
-        ];
+        ]);
     }
 }

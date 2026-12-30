@@ -13,6 +13,7 @@ export interface SharedProps {
     };
     nav: {
         reviewCount: number;
+        todayScheduleCount: number;
     };
     bot?: {
         health: {

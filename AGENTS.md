@@ -35,6 +35,7 @@ Baca berkas ini sebelum mengerjakan task apa pun. `docs/TASKS.md` adalah rujukan
 - Jangan pernah mengirim ke browser: `password`, `remember_token`, token/secret, `api_key`, biaya/margin, `snapshots.data`, `raw_text`/`masked_text`, data klien lain, atau field internal lain.
 - Gunakan API Gateway yang proper dengan autentikasi dan rate limiter yang tepat
 - Logika bisnis, otorisasi, dan perhitungan uang ada di server. Browser hanya menampilkan dan memformat tampilan.
+- Pengecualian: data modal/margin boleh dikirim hanya ke halaman Documents/Show untuk admin (T-052).
 
 ## 5. Database dan Uang
 
