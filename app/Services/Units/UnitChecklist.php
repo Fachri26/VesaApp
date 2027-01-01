@@ -58,6 +58,18 @@ class UnitChecklist
             }
         }
 
+        $normalize = static fn (string $item): string => mb_strtolower(trim($item));
+        $kurang = array_map($normalize, $checklist['kurang']);
+        $lebih = array_map($normalize, $checklist['lebih']);
+
+        if (count($kurang) !== count(array_unique($kurang)) || count($lebih) !== count(array_unique($lebih))) {
+            throw new InvalidArgumentException('Barang yang sama tidak boleh tercatat dua kali dalam satu daftar.');
+        }
+
+        if (array_intersect($kurang, $lebih) !== []) {
+            throw new InvalidArgumentException('Barang yang sama tidak boleh tercatat di barang kurang dan barang lebih sekaligus.');
+        }
+
         return $checklist;
     }
 
@@ -84,6 +96,6 @@ class UnitChecklist
 
         $current[$bucket][] = $item;
 
-        return $current;
+        return $this->validate($current);
     }
 }

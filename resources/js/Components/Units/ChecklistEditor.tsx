@@ -28,6 +28,10 @@ function itemLabel(item: string): string {
     return ITEM_LABELS[item] ?? item;
 }
 
+function normalizeItem(item: string): string {
+    return item.trim().toLowerCase();
+}
+
 export default function ChecklistEditor({
     checklist,
     version,
@@ -39,34 +43,54 @@ export default function ChecklistEditor({
     const [lebih, setLebih] = useState<string[]>(checklist.lebih);
     const [newKurang, setNewKurang] = useState('');
     const [newLebih, setNewLebih] = useState('');
+    const [duplicateError, setDuplicateError] = useState<string | null>(null);
 
     useEffect(() => {
         setKurang(checklist.kurang);
         setLebih(checklist.lebih);
+        setDuplicateError(null);
     }, [checklist]);
 
-    const addNamedItem = (bucket: 'kurang' | 'lebih', item: string) => {
+    const addNamedItem = (bucket: 'kurang' | 'lebih', item: string): boolean => {
         const value = item.trim();
+        const key = normalizeItem(value);
 
         if (value === '') {
-            return;
+            return false;
         }
 
-        if (bucket === 'kurang') {
-            setKurang((current) => (current.includes(value) ? current : [...current, value]));
-        } else {
-            setLebih((current) => (current.includes(value) ? current : [...current, value]));
+        const current = bucket === 'kurang' ? kurang : lebih;
+        const other = bucket === 'kurang' ? lebih : kurang;
+        const otherLabel = bucket === 'kurang' ? 'lebih' : 'kurang';
+
+        if (other.some((entry) => normalizeItem(entry) === key)) {
+            setDuplicateError(
+                `"${value}" sudah tercatat di barang ${otherLabel}. Satu barang hanya boleh ada di satu daftar.`,
+            );
+            return false;
         }
+
+        if (current.some((entry) => normalizeItem(entry) === key)) {
+            return false;
+        }
+
+        setDuplicateError(null);
+
+        if (bucket === 'kurang') {
+            setKurang((items) => [...items, value]);
+        } else {
+            setLebih((items) => [...items, value]);
+        }
+
+        return true;
     };
 
     const addItem = (bucket: 'kurang' | 'lebih') => {
         const value = (bucket === 'kurang' ? newKurang : newLebih).trim();
 
-        if (value === '') {
+        if (value === '' || !addNamedItem(bucket, value)) {
             return;
         }
-
-        addNamedItem(bucket, value);
 
         if (bucket === 'kurang') {
             setNewKurang('');
@@ -76,6 +100,8 @@ export default function ChecklistEditor({
     };
 
     const removeItem = (bucket: 'kurang' | 'lebih', index: number) => {
+        setDuplicateError(null);
+
         if (bucket === 'kurang') {
             setKurang((current) => current.filter((_, position) => position !== index));
         } else {
@@ -130,10 +156,12 @@ export default function ChecklistEditor({
             <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                 {(['kurang', 'lebih'] as const).map((bucket) => {
                     const items = bucket === 'kurang' ? kurang : lebih;
+                    const otherItems = bucket === 'kurang' ? lebih : kurang;
                     const value = bucket === 'kurang' ? newKurang : newLebih;
                     const setValue = bucket === 'kurang' ? setNewKurang : setNewLebih;
                     const id = `checklist-${bucket}`;
                     const title = bucket === 'kurang' ? 'Barang kurang' : 'Barang lebih';
+                    const usedItems = new Set([...items, ...otherItems].map(normalizeItem));
 
                     return (
                         <div key={bucket} className="flex flex-col gap-2">
@@ -168,7 +196,7 @@ export default function ChecklistEditor({
                                         key={item}
                                         type="button"
                                         onClick={() => addNamedItem(bucket, item)}
-                                        disabled={processing || items.includes(item)}
+                                        disabled={processing || usedItems.has(normalizeItem(item))}
                                         className="inline-flex min-h-[36px] items-center rounded-pill border border-outline bg-surface px-3 text-xs font-medium text-text hover:border-accent hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                         + {item}
@@ -210,6 +238,12 @@ export default function ChecklistEditor({
                     );
                 })}
             </div>
+
+            {duplicateError ? (
+                <p role="alert" className="mt-4 text-sm text-danger-fg">
+                    {duplicateError}
+                </p>
+            ) : null}
 
             {error ? (
                 <p role="alert" className="mt-4 text-sm text-danger-fg">

@@ -250,6 +250,18 @@ class UnitTest extends TestCase
 
         $this->actingAs($admin)
             ->post("/unit/{$unit->id}/checklist", [
+                'checklist' => ['bawaan' => ['unit'], 'kurang' => ['tas'], 'lebih' => ['Tas']],
+                'version' => 2,
+            ])
+            ->assertStatus(422)
+            ->assertSessionHasErrors('checklist');
+
+        $unit->refresh();
+        $this->assertSame(['kabel'], $unit->checklist['lebih']);
+        $this->assertSame(2, $unit->version);
+
+        $this->actingAs($admin)
+            ->post("/unit/{$unit->id}/checklist", [
                 'checklist' => ['bawaan' => ['unit', 'charger'], 'kurang' => [], 'lebih' => []],
                 'version' => 2,
             ])

@@ -87,6 +87,20 @@ class UnitTest extends TestCase
         $this->assertSame(['kabel'], $again->fresh()->checklist['lebih']);
         $this->assertSame(3, $again->fresh()->version);
 
+        try {
+            $service->addChecklistItem($again, 'lebih', 'TAS', 3, 'admin@contoh.test', 'admin');
+            $this->fail('Barang yang sama di kurang dan lebih seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $service->addChecklistItem($again, 'kurang', 'tas', 3, 'admin@contoh.test', 'admin');
+            $this->fail('Barang ganda dalam satu daftar seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
         $this->expectException(InvalidArgumentException::class);
         $service->addChecklistItem($again, 'kurang', str_repeat('a', 101), 3, 'admin@contoh.test', 'admin');
     }

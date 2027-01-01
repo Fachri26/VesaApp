@@ -250,6 +250,36 @@ describe('Units/Show', () => {
         );
     });
 
+    it('menolak barang yang sama dicatat di kurang dan lebih', async () => {
+        const user = userEvent.setup();
+        render(<UnitShow />);
+
+        const quickChargerKurang = screen.getAllByRole('button', { name: '+ Charger' })[0];
+        await user.click(quickChargerKurang);
+
+        const quickChargerLebih = screen.getAllByRole('button', { name: '+ Charger' })[1];
+        expect(quickChargerLebih).toBeDisabled();
+
+        await user.type(screen.getByLabelText('Tambah barang lebih'), 'charger');
+        await user.click(screen.getAllByRole('button', { name: 'Tambah' })[1]);
+
+        expect(screen.getByRole('alert')).toHaveTextContent(
+            '"charger" sudah tercatat di barang kurang. Satu barang hanya boleh ada di satu daftar.',
+        );
+        expect(screen.queryByText('charger')).toBeNull();
+
+        await user.click(screen.getByRole('button', { name: 'Simpan checklist' }));
+
+        expect(postMock).toHaveBeenCalledWith(
+            '/unit/7/checklist',
+            {
+                checklist: { bawaan: ['unit'], kurang: ['Charger'], lebih: [] },
+                version: 1,
+            },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
     it('menambah catatan kondisi dengan penanda tampil ke klien', async () => {
         const user = userEvent.setup();
         render(<UnitShow />);
