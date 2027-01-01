@@ -22,8 +22,8 @@ final readonly class InlineButton
             throw new InvalidArgumentException('callback_data tidak boleh melebihi 64 byte.');
         }
 
-        if (! preg_match('/^[cjp]:[A-Za-z0-9_:\-]+$/', $callbackData)) {
-            throw new InvalidArgumentException('callback_data harus memakai format c:, j:, atau p: dengan ID pendek.');
+        if (! preg_match('/^(?:[cjp]:|r30:)[A-Za-z0-9_:\-]+$/', $callbackData)) {
+            throw new InvalidArgumentException('callback_data harus memakai format c:, j:, p:, atau r30: dengan ID pendek.');
         }
     }
 }

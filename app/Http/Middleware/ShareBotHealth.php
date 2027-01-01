@@ -38,8 +38,6 @@ class ShareBotHealth
         }
 
         $latest = ReminderLog::query()
-            ->whereNull('schedule_id')
-            ->where('kind', 'pagi')
             ->where(function ($query): void {
                 $query->whereNotNull('sent_at')->orWhereNotNull('failed_at');
             })
@@ -48,6 +46,10 @@ class ShareBotHealth
             ->first();
 
         if ($latest !== null && $latest->failed_at !== null && $latest->sent_at === null) {
+            if ($latest->kind === 'susulan_30') {
+                return 'Pengingat 30 menit gagal terkirim. Periksa koneksi bot Telegram di Pengaturan.';
+            }
+
             return 'Pengingat pagi gagal terkirim. Periksa koneksi bot Telegram di Pengaturan.';
         }
 
