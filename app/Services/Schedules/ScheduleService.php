@@ -108,6 +108,41 @@ final class ScheduleService
         return $updated->load(['client', 'contact']);
     }
 
+    public function completeFromBot(Schedule $schedule, int $expectedVersion, string $actor): Schedule
+    {
+        if ($schedule->trashed() || $schedule->status->value === 'dibatalkan') {
+            throw ValidationException::withMessages([
+                'schedule' => "Jadwal {$schedule->code} sudah dibatalkan.",
+            ]);
+        }
+
+        if ($schedule->status->value === 'belum_sepakat') {
+            throw ValidationException::withMessages([
+                'schedule' => "Jadwal {$schedule->code} belum sepakat dan belum dapat ditandai selesai.",
+            ]);
+        }
+
+        if ($schedule->status->value === 'selesai') {
+            throw ValidationException::withMessages([
+                'schedule' => "Jadwal {$schedule->code} sudah selesai.",
+            ]);
+        }
+
+        /** @var Schedule $updated */
+        $updated = $this->entries->update(
+            $schedule,
+            $expectedVersion,
+            [
+                'status' => ScheduleStatus::Selesai->value,
+                'completed_on' => Wib::today()->toDateString(),
+            ],
+            $actor,
+            'bot',
+        );
+
+        return $updated->load(['client', 'contact']);
+    }
+
     public function cancel(Schedule $schedule, int $expectedVersion, ?string $reason, User $actor): Schedule
     {
         $cleanReason = $reason !== null && trim($reason) !== ''
