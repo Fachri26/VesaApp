@@ -12,6 +12,7 @@ use App\Models\UnitNote;
 use App\Models\UnitStatusLog;
 use App\Services\Telegram\MessageProcessor;
 use App\Services\Telegram\Pipeline\MessagePipeline;
+use App\Services\Telegram\UpdateIntake;
 use App\Services\Units\UnitService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -106,6 +107,70 @@ class UnitBotTest extends TestCase
             ->where('idempotency_key', "unit:{$summary->update_id}:reply")
             ->count());
         $this->assertSame(4, Unit::query()->findOrFail($unit->id)->version);
+    }
+
+    public function test_bot_menerima_perintah_dikerjakan_lalu_persetujuan_sesuai_kriteria_penerimaan(): void
+    {
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 02:00:00', 'UTC'));
+        $this->telegramUser(1001, 'Teknisi Bot');
+        $unit = $this->makeUnit();
+
+        $transition = $this->replyText($this->send('unit '.$unit->code.' dikerjakan'));
+        $this->assertStringContainsString('Dikerjakan', $transition);
+
+        $approval = $this->replyText($this->send('unit '.$unit->code.' disetujui 350000 via whatsapp'));
+        $this->assertStringContainsString('Rp 350.000', $approval);
+        $this->assertStringContainsString('whatsapp', $approval);
+
+        $fresh = Unit::query()->findOrFail($unit->id);
+        $this->assertSame(UnitStatus::Dikerjakan, $fresh->status);
+
+        $log = UnitStatusLog::query()
+            ->where('unit_id', $unit->id)
+            ->whereNotNull('approved_amount')
+            ->firstOrFail();
+        $this->assertSame(350000, $log->approved_amount);
+        $this->assertSame(UnitNoteChannel::Whatsapp, $log->channel);
+        $this->assertSame('Teknisi Bot', $log->actor);
+    }
+
+    public function test_intake_memproses_update_unit_sekali_dan_mengabaikan_pengirim_tak_terdaftar(): void
+    {
+        $this->telegramUser(1001, 'Admin Bot');
+        $unit = $this->makeUnit();
+        $intake = app(UpdateIntake::class);
+
+        $update = [
+            'update_id' => 997001,
+            'message' => [
+                'message_id' => 1,
+                'from' => ['id' => 1001],
+                'chat' => ['id' => 1001],
+                'text' => 'unit '.$unit->code.' diagnosa',
+            ],
+        ];
+
+        $first = $intake->handle($update);
+        $second = $intake->handle($update);
+
+        $this->assertNotNull($first);
+        $this->assertNull($second);
+        $this->assertSame(1, DB::table('pesan_masuk')->where('update_id', 997001)->count());
+
+        $unregistered = $intake->handle([
+            'update_id' => 997002,
+            'message' => [
+                'message_id' => 2,
+                'from' => ['id' => 2002],
+                'chat' => ['id' => 2002],
+                'text' => 'unit '.$unit->code.' diagnosa',
+            ],
+        ]);
+
+        $this->assertNull($unregistered);
+        $this->assertSame(0, DB::table('pesan_masuk')->where('update_id', 997002)->count());
+        $this->assertSame(0, DB::table('outbound_messages')->count());
+        $this->assertSame(UnitStatus::Diterima, Unit::query()->findOrFail($unit->id)->status);
     }
 
     public function test_bot_menambah_kurang_lebih_catatan_dan_menolak_format_serta_duplikat(): void
