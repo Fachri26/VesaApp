@@ -62,19 +62,20 @@ final class Outbox
     public function claim(int $id): ?OutboundMessage
     {
         $leaseMinutes = max(1, (int) config('vesa.timeouts.outbound_lease_minutes', 2));
+        $now = CarbonImmutable::now('UTC');
 
         $claimed = DB::selectOne(
             <<<'SQL'
             UPDATE outbound_messages
             SET attempts = attempts + 1,
-                available_at = now() + (?::int * interval '1 minute'),
-                updated_at = now()
+                available_at = ?,
+                updated_at = ?
             WHERE id = ?
               AND status = 'menunggu'
-              AND available_at <= now()
+              AND available_at <= ?
             RETURNING id
             SQL,
-            [$leaseMinutes, $id],
+            [$now->addMinutes($leaseMinutes), $now, $id, $now],
         );
 
         if ($claimed === null) {
