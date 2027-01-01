@@ -11,8 +11,10 @@ use App\Models\User;
 use App\Policies\UnitPolicy;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Units\UnitService;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
@@ -21,6 +23,12 @@ use Tests\TestCase;
 class UnitTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
 
     public function test_membuat_unit_dari_jadwal_klien_menghasilkan_kode_status_dan_checklist_default(): void
     {
@@ -184,6 +192,94 @@ class UnitTest extends TestCase
         } catch (InvalidArgumentException) {
             $this->addToAssertionCount(1);
         }
+    }
+
+    public function test_rantai_transisi_dengan_jam_beku_mencatat_created_at_dan_collected_at_utc(): void
+    {
+        $client = Client::factory()->create();
+        $service = app(UnitService::class);
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:00:00', 'UTC'));
+        $unit = $service->create(['client_id' => $client->id], 'admin@contoh.test', 'admin');
+        $this->assertEquals(
+            ['bawaan' => ['unit'], 'kurang' => [], 'lebih' => []],
+            $unit->fresh()->checklist,
+        );
+
+        $unit = $service->addChecklistItem($unit, 'kurang', 'tas', 1, 'admin@contoh.test', 'admin');
+        $this->assertEquals(
+            ['bawaan' => ['unit'], 'kurang' => ['tas'], 'lebih' => []],
+            $unit->fresh()->checklist,
+        );
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:05:00', 'UTC'));
+        $unit = $service->transition($unit, UnitStatus::Diagnosa, 2, 'admin@contoh.test', 'admin');
+        $this->assertNull($unit->fresh()->collected_at);
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:10:00', 'UTC'));
+        $unit = $service->transition($unit, UnitStatus::MenungguPersetujuan, 3, 'admin@contoh.test', 'admin');
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:15:00', 'UTC'));
+        $unit = $service->transition(
+            $unit,
+            UnitStatus::Dikerjakan,
+            4,
+            'admin@contoh.test',
+            'admin',
+            350000,
+            UnitNoteChannel::Whatsapp,
+        );
+
+        try {
+            $service->transition($unit, UnitStatus::Diambil, 5, 'admin@contoh.test', 'admin');
+            $this->fail('Lompatan Dikerjakan ke Diambil seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $service->transition($unit, UnitStatus::Diagnosa, 5, 'admin@contoh.test', 'admin');
+            $this->fail('Transisi mundur Dikerjakan ke Diagnosa seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $afterRejects = $unit->fresh();
+        $this->assertSame(UnitStatus::Dikerjakan, $afterRejects->status);
+        $this->assertSame(5, $afterRejects->version);
+        $this->assertNull($afterRejects->collected_at);
+        $this->assertSame(3, $unit->statusLogs()->count());
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:20:00', 'UTC'));
+        $unit = $service->transition($afterRejects, UnitStatus::Selesai, 5, 'admin@contoh.test', 'admin');
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:25:00', 'UTC'));
+        $unit = $service->transition($unit, UnitStatus::Diambil, 6, 'admin@contoh.test', 'admin');
+
+        $logs = $unit->statusLogs()->orderBy('id')->get();
+        $this->assertCount(5, $logs);
+        $this->assertSame(
+            ['diagnosa', 'menunggu_persetujuan', 'dikerjakan', 'selesai', 'diambil'],
+            $logs->map(fn ($log) => $log->status->value)->all(),
+        );
+        $this->assertSame(
+            ['admin@contoh.test'],
+            $logs->pluck('actor')->unique()->values()->all(),
+        );
+        $this->assertSame(
+            [
+                '2026-12-30 10:05:00',
+                '2026-12-30 10:10:00',
+                '2026-12-30 10:15:00',
+                '2026-12-30 10:20:00',
+                '2026-12-30 10:25:00',
+            ],
+            $logs->map(fn ($log) => $log->created_at->utc()->format('Y-m-d H:i:s'))->all(),
+        );
+        $this->assertSame(
+            '2026-12-30 10:25:00',
+            $unit->fresh()->collected_at->utc()->format('Y-m-d H:i:s'),
+        );
     }
 
     public function test_transisi_tanpa_persetujuan_dan_pencatatan_persetujuan_bot(): void
