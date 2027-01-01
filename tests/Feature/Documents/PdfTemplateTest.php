@@ -308,7 +308,7 @@ class PdfTemplateTest extends TestCase
         $this->assertSame(['signature', 'stamp'], $classes);
 
         $rules = [
-            'img.stamp' => ['margin-left: -30pt;', 'top: -11pt;', 'max-height: 60pt;', 'max-width: 60pt;'],
+            'img.stamp' => ['margin-left: -32pt;', 'top: -13pt;', 'max-height: 64pt;', 'max-width: 64pt;'],
             'img.signature' => ['margin-left: -27pt;', 'top: -8pt;', 'max-height: 54pt;', 'max-width: 54pt;'],
         ];
 
