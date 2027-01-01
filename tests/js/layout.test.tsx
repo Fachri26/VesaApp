@@ -60,11 +60,12 @@ describe('AppLayout', () => {
             '/dokumen',
             '/piutang',
             '/rekap-kas',
+            '/unit',
             '/pengaturan',
         ]);
 
         const disabled = nav.querySelectorAll('[aria-disabled="true"]');
-        expect(disabled).toHaveLength(1);
+        expect(disabled).toHaveLength(0);
 
         const active = screen.getByRole('link', { name: 'Beranda' });
         expect(active).toHaveAttribute('aria-current', 'page');

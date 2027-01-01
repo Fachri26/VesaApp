@@ -231,6 +231,12 @@ export default function SchedulePanel({ schedule, onClose, onToast }: SchedulePa
                                     Ubah
                                 </Link>
                             ) : null}
+                            <Link
+                                href={`/unit/baru?client_id=${schedule.client_id}&schedule_id=${schedule.id}`}
+                                className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-outline-input bg-surface px-4 text-label text-text hover:bg-surface-muted"
+                            >
+                                Catat unit
+                            </Link>
                             {canCancel ? (
                                 <Button variant="danger" onClick={() => setCancelOpen(true)} disabled={processing}>
                                     Batalkan
