@@ -22,6 +22,8 @@ const ITEM_LABELS: Record<string, string> = {
     charger: 'Charger',
 };
 
+const COMMON_ITEMS = ['Mouse', 'Tas laptop', 'Kabel', 'Adaptor'];
+
 function itemLabel(item: string): string {
     return ITEM_LABELS[item] ?? item;
 }
@@ -43,6 +45,20 @@ export default function ChecklistEditor({
         setLebih(checklist.lebih);
     }, [checklist]);
 
+    const addNamedItem = (bucket: 'kurang' | 'lebih', item: string) => {
+        const value = item.trim();
+
+        if (value === '') {
+            return;
+        }
+
+        if (bucket === 'kurang') {
+            setKurang((current) => (current.includes(value) ? current : [...current, value]));
+        } else {
+            setLebih((current) => (current.includes(value) ? current : [...current, value]));
+        }
+    };
+
     const addItem = (bucket: 'kurang' | 'lebih') => {
         const value = (bucket === 'kurang' ? newKurang : newLebih).trim();
 
@@ -50,11 +66,11 @@ export default function ChecklistEditor({
             return;
         }
 
+        addNamedItem(bucket, value);
+
         if (bucket === 'kurang') {
-            setKurang((current) => [...current, value]);
             setNewKurang('');
         } else {
-            setLebih((current) => [...current, value]);
             setNewLebih('');
         }
     };
@@ -86,10 +102,18 @@ export default function ChecklistEditor({
             </div>
 
             <div className="mt-4">
-                <h3 className="text-label font-semibold text-text">Bawaan</h3>
+                <h3 className="text-label font-semibold text-text">Bawaan (wajib)</h3>
+                <p className="mt-1 text-xs text-text-muted">
+                    Unit dan charger selalu masuk checklist dan tidak dapat dihapus. Barang lain dicatat sebagai barang
+                    kurang atau lebih.
+                </p>
                 <div className="mt-2 flex flex-wrap gap-4">
                     {checklist.bawaan.map((item) => (
-                        <label key={item} className="inline-flex min-h-[44px] items-center gap-2 text-sm text-text">
+                        <label
+                            key={item}
+                            title="Bawaan wajib, tidak dapat diubah"
+                            className="inline-flex min-h-[44px] items-center gap-2 text-sm text-text"
+                        >
                             <input
                                 type="checkbox"
                                 checked
@@ -137,13 +161,32 @@ export default function ChecklistEditor({
                                     ))}
                                 </ul>
                             )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-xs text-text-muted">Pilih cepat:</span>
+                                {COMMON_ITEMS.map((item) => (
+                                    <button
+                                        key={item}
+                                        type="button"
+                                        onClick={() => addNamedItem(bucket, item)}
+                                        disabled={processing || items.includes(item)}
+                                        className="inline-flex min-h-[36px] items-center rounded-pill border border-outline bg-surface px-3 text-xs font-medium text-text hover:border-accent hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        + {item}
+                                    </button>
+                                ))}
+                            </div>
                             <div className="flex items-end gap-2">
                                 <div className="min-w-0 flex-1">
-                                    <FormField label={`Tambah barang ${bucket}`} htmlFor={id}>
+                                    <FormField
+                                        label={`Tambah barang ${bucket}`}
+                                        htmlFor={id}
+                                        hint="Bisa pilih cepat di atas atau ketik manual, misalnya mouse atau tas laptop."
+                                    >
                                         <TextInput
                                             id={id}
                                             value={value}
                                             maxLength={100}
+                                            placeholder="Ketik nama barang"
                                             onChange={(event) => setValue(event.target.value)}
                                             onKeyDown={(event) => {
                                                 if (event.key === 'Enter') {

@@ -223,6 +223,27 @@ describe('Units/Show', () => {
         );
     });
 
+    it('menambah barang kurang lewat pilihan cepat dan menonaktifkan pilihan yang sudah dipakai', async () => {
+        const user = userEvent.setup();
+        render(<UnitShow />);
+
+        const quickMouse = screen.getAllByRole('button', { name: '+ Mouse' })[0];
+        await user.click(quickMouse);
+        expect(screen.getByText('Mouse')).toBeInTheDocument();
+        expect(quickMouse).toBeDisabled();
+
+        await user.click(screen.getByRole('button', { name: 'Simpan checklist' }));
+
+        expect(postMock).toHaveBeenCalledWith(
+            '/unit/7/checklist',
+            {
+                checklist: { bawaan: ['unit', 'charger'], kurang: ['Mouse'], lebih: [] },
+                version: 1,
+            },
+            expect.objectContaining({ preserveScroll: true }),
+        );
+    });
+
     it('menambah catatan kondisi dengan penanda tampil ke klien', async () => {
         const user = userEvent.setup();
         render(<UnitShow />);
