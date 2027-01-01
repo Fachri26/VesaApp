@@ -6,6 +6,7 @@ use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Payment;
 use App\Services\Telegram\Guards\LongMessageGuard;
+use App\Services\Units\UnitService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -177,6 +178,11 @@ class AccessAcceptanceTest extends AcceptanceTestCase
             'waktu' => ['teks' => 'jam 10', 'bubble_index' => 0],
         ]), 101);
 
+        $unit = app(UnitService::class)->create([
+            'client_id' => $client->id,
+            'schedule_id' => $schedule->id,
+        ], 'admin@contoh.test', 'admin');
+
         $category = ExpenseCategory::query()->where('name', 'sparepart')->firstOrFail();
         $this->actingAs($admin)->post('/pengeluaran', [
             'amount' => 250000,
@@ -210,6 +216,7 @@ class AccessAcceptanceTest extends AcceptanceTestCase
             'client' => (int) $client->id,
             'contact' => (int) $contact->id,
             'schedule' => (int) $schedule->id,
+            'unit' => (int) $unit->id,
             'expense' => (int) $expense->id,
             'document' => (int) $invoice->id,
             'payment' => (int) $payment->id,

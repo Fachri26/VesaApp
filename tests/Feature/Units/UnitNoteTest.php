@@ -59,7 +59,7 @@ class UnitNoteTest extends TestCase
             $clientId = $this->insert($pdo, "INSERT INTO clients (type, name) VALUES ('perorangan', ?)", ['Klien Uji']);
             $unitId = $this->insert($pdo, <<<'SQL'
                 INSERT INTO units (code, client_id, checklist, status)
-                VALUES (?, ?, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}'::jsonb, 'diterima')
+                VALUES (?, ?, '{"bawaan":["unit"],"kurang":[],"lebih":[]}'::jsonb, 'diterima')
             SQL, ['U-pdo-'.bin2hex(random_bytes(3)), $clientId]);
             $noteId = $this->insert($pdo, <<<'SQL'
                 INSERT INTO unit_notes (unit_id, body, client_visible, author)

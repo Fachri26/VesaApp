@@ -24,6 +24,7 @@ use App\Http\Controllers\Web\ReplayController;
 use App\Http\Controllers\Web\ReviewController;
 use App\Http\Controllers\Web\ScheduleController;
 use App\Http\Controllers\Web\SettingsController;
+use App\Http\Controllers\Web\UnitController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -130,6 +131,15 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::get('/rekap-kas/ekspor/xlsx', [CashReportController::class, 'exportXlsx'])
         ->middleware('throttle:export')
         ->name('cash-report.export.xlsx');
+
+    Route::get('/unit', [UnitController::class, 'index'])->name('units.index');
+    Route::get('/unit/baru', [UnitController::class, 'create'])->name('units.create');
+    Route::post('/unit', [UnitController::class, 'store'])->name('units.store');
+    Route::get('/unit/{unit}', [UnitController::class, 'show'])->name('units.show');
+    Route::post('/unit/{unit}/catatan', [UnitController::class, 'storeNote'])->name('units.notes.store');
+    Route::post('/unit/{unit}/checklist', [UnitController::class, 'updateChecklist'])->name('units.checklist.update');
+    Route::post('/unit/{unit}/transisi', [UnitController::class, 'transition'])->name('units.transition');
+    Route::post('/unit/{unit}/persetujuan', [UnitController::class, 'approve'])->name('units.approve');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
     Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');

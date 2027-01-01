@@ -11,8 +11,10 @@ use App\Models\User;
 use App\Policies\UnitPolicy;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Units\UnitService;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
@@ -21,6 +23,12 @@ use Tests\TestCase;
 class UnitTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
 
     public function test_membuat_unit_dari_jadwal_klien_menghasilkan_kode_status_dan_checklist_default(): void
     {
@@ -36,7 +44,7 @@ class UnitTest extends TestCase
         $this->assertMatchesRegularExpression('/^U-\d+$/', $unit->code);
         $this->assertSame(UnitStatus::Diterima, $unit->fresh()->status);
         $checklist = $unit->fresh()->checklist;
-        $this->assertSame(['unit', 'charger'], $checklist['bawaan']);
+        $this->assertSame(['unit'], $checklist['bawaan']);
         $this->assertSame([], $checklist['kurang']);
         $this->assertSame([], $checklist['lebih']);
         $this->assertSame(['bawaan', 'kurang', 'lebih'], array_values(array_intersect(['bawaan', 'kurang', 'lebih'], array_keys($checklist))));
@@ -86,6 +94,20 @@ class UnitTest extends TestCase
         $again = $service->addChecklistItem($updated, 'lebih', 'kabel', 2, 'admin@contoh.test', 'admin');
         $this->assertSame(['kabel'], $again->fresh()->checklist['lebih']);
         $this->assertSame(3, $again->fresh()->version);
+
+        try {
+            $service->addChecklistItem($again, 'lebih', 'TAS', 3, 'admin@contoh.test', 'admin');
+            $this->fail('Barang yang sama di kurang dan lebih seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $service->addChecklistItem($again, 'kurang', 'tas', 3, 'admin@contoh.test', 'admin');
+            $this->fail('Barang ganda dalam satu daftar seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
 
         $this->expectException(InvalidArgumentException::class);
         $service->addChecklistItem($again, 'kurang', str_repeat('a', 101), 3, 'admin@contoh.test', 'admin');
@@ -172,6 +194,94 @@ class UnitTest extends TestCase
         }
     }
 
+    public function test_rantai_transisi_dengan_jam_beku_mencatat_created_at_dan_collected_at_utc(): void
+    {
+        $client = Client::factory()->create();
+        $service = app(UnitService::class);
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:00:00', 'UTC'));
+        $unit = $service->create(['client_id' => $client->id], 'admin@contoh.test', 'admin');
+        $this->assertEquals(
+            ['bawaan' => ['unit'], 'kurang' => [], 'lebih' => []],
+            $unit->fresh()->checklist,
+        );
+
+        $unit = $service->addChecklistItem($unit, 'kurang', 'tas', 1, 'admin@contoh.test', 'admin');
+        $this->assertEquals(
+            ['bawaan' => ['unit'], 'kurang' => ['tas'], 'lebih' => []],
+            $unit->fresh()->checklist,
+        );
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:05:00', 'UTC'));
+        $unit = $service->transition($unit, UnitStatus::Diagnosa, 2, 'admin@contoh.test', 'admin');
+        $this->assertNull($unit->fresh()->collected_at);
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:10:00', 'UTC'));
+        $unit = $service->transition($unit, UnitStatus::MenungguPersetujuan, 3, 'admin@contoh.test', 'admin');
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:15:00', 'UTC'));
+        $unit = $service->transition(
+            $unit,
+            UnitStatus::Dikerjakan,
+            4,
+            'admin@contoh.test',
+            'admin',
+            350000,
+            UnitNoteChannel::Whatsapp,
+        );
+
+        try {
+            $service->transition($unit, UnitStatus::Diambil, 5, 'admin@contoh.test', 'admin');
+            $this->fail('Lompatan Dikerjakan ke Diambil seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $service->transition($unit, UnitStatus::Diagnosa, 5, 'admin@contoh.test', 'admin');
+            $this->fail('Transisi mundur Dikerjakan ke Diagnosa seharusnya ditolak.');
+        } catch (InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $afterRejects = $unit->fresh();
+        $this->assertSame(UnitStatus::Dikerjakan, $afterRejects->status);
+        $this->assertSame(5, $afterRejects->version);
+        $this->assertNull($afterRejects->collected_at);
+        $this->assertSame(3, $unit->statusLogs()->count());
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:20:00', 'UTC'));
+        $unit = $service->transition($afterRejects, UnitStatus::Selesai, 5, 'admin@contoh.test', 'admin');
+
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-30 10:25:00', 'UTC'));
+        $unit = $service->transition($unit, UnitStatus::Diambil, 6, 'admin@contoh.test', 'admin');
+
+        $logs = $unit->statusLogs()->orderBy('id')->get();
+        $this->assertCount(5, $logs);
+        $this->assertSame(
+            ['diagnosa', 'menunggu_persetujuan', 'dikerjakan', 'selesai', 'diambil'],
+            $logs->map(fn ($log) => $log->status->value)->all(),
+        );
+        $this->assertSame(
+            ['admin@contoh.test'],
+            $logs->pluck('actor')->unique()->values()->all(),
+        );
+        $this->assertSame(
+            [
+                '2026-12-30 10:05:00',
+                '2026-12-30 10:10:00',
+                '2026-12-30 10:15:00',
+                '2026-12-30 10:20:00',
+                '2026-12-30 10:25:00',
+            ],
+            $logs->map(fn ($log) => $log->created_at->utc()->format('Y-m-d H:i:s'))->all(),
+        );
+        $this->assertSame(
+            '2026-12-30 10:25:00',
+            $unit->fresh()->collected_at->utc()->format('Y-m-d H:i:s'),
+        );
+    }
+
     public function test_transisi_tanpa_persetujuan_dan_pencatatan_persetujuan_bot(): void
     {
         $client = Client::factory()->create();
@@ -202,15 +312,15 @@ class UnitTest extends TestCase
     {
         $client = Client::factory()->create();
 
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'diambil', null));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'diterima', '2026-12-30 10:00:00+00'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":["'.str_repeat('x', 101).'"],"lebih":[]}'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":'.json_encode(array_fill(0, 51, 'a')).',"lebih":[]}'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'utang', null));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'diambil', null));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'diterima', '2026-12-30 10:00:00+00'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":["'.str_repeat('x', 101).'"],"lebih":[]}'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":'.json_encode(array_fill(0, 51, 'a')).',"lebih":[]}'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'utang', null));
 
-        $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":["tas"],"lebih":[]}');
-        $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'diambil', '2026-12-30 10:00:00+00');
+        $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":["tas"],"lebih":[]}');
+        $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'diambil', '2026-12-30 10:00:00+00');
         $this->assertSame(2, Unit::query()->count());
     }
 
