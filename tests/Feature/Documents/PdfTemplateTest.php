@@ -279,7 +279,7 @@ class PdfTemplateTest extends TestCase
         $this->assertSame(1, count(Storage::disk('private')->allFiles()));
     }
 
-    public function test_kwitansi_stempel_di_atas_tanda_tangan_dengan_pusat_dan_ukuran_sama(): void
+    public function test_kwitansi_stempel_di_atas_tanda_tangan_dengan_pusat_dan_stempel_lebih_besar(): void
     {
         $view = app(PdfPayloadBuilder::class)->build($this->receiptSnapshot());
         $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
@@ -307,17 +307,22 @@ class PdfTemplateTest extends TestCase
 
         $this->assertSame(['signature', 'stamp'], $classes);
 
-        foreach (['img.stamp', 'img.signature'] as $selector) {
+        $rules = [
+            'img.stamp' => ['margin-left: -30pt;', 'top: -11pt;', 'max-height: 60pt;', 'max-width: 60pt;'],
+            'img.signature' => ['margin-left: -27pt;', 'top: -8pt;', 'max-height: 54pt;', 'max-width: 54pt;'],
+        ];
+
+        foreach ($rules as $selector => $expected) {
             $pattern = '/\.receipt-bottom-right \.signature-area '.preg_quote($selector, '/').'\s*\{([^}]*)\}/s';
             $this->assertMatchesRegularExpression($pattern, $html);
             preg_match($pattern, $html, $matches);
             $rule = $matches[1];
 
             $this->assertStringContainsString('left: 50%;', $rule);
-            $this->assertStringContainsString('margin-left: -27pt;', $rule);
-            $this->assertStringContainsString('top: -8pt;', $rule);
-            $this->assertStringContainsString('max-height: 54pt;', $rule);
-            $this->assertStringContainsString('max-width: 54pt;', $rule);
+
+            foreach ($expected as $declaration) {
+                $this->assertStringContainsString($declaration, $rule);
+            }
         }
     }
 
