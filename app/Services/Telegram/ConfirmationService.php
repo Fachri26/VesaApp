@@ -12,9 +12,11 @@ use App\Models\Expense;
 use App\Models\IncomingMessage;
 use App\Models\PendingConfirmation;
 use App\Models\Schedule;
+use App\Services\Audit\AuditLogger;
 use App\Services\Audit\EntryWriter;
 use App\Services\Audit\VersionMismatchException;
 use App\Services\Bot\ExpenseReplyFormatter;
+use App\Services\Bot\Handlers\CancelEntryHandler;
 use App\Services\Bot\Handlers\ReplayCallbackHandler;
 use App\Services\Bot\ScheduleReplyFormatter;
 use App\Services\Conflicts\ConflictCaseService;
@@ -27,10 +29,12 @@ use App\Services\Parser\Decision\EntryDraft;
 use App\Services\Replay\ReplayPreview;
 use App\Services\Replay\ReplayService;
 use App\Services\Schedules\ScheduleConflictException;
+use App\Services\Schedules\ScheduleService;
 use App\Services\Schedules\ScheduleWriter;
 use App\Services\Settings\Settings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 final class ConfirmationService
 {
@@ -73,6 +77,9 @@ final class ConfirmationService
         private readonly ConflictCaseService $conflicts,
         private readonly EntryWriter $entries,
         private readonly ReplayService $replay,
+        private readonly ScheduleService $scheduleService,
+        private readonly CancelEntryHandler $cancelEntry,
+        private readonly AuditLogger $audit,
     ) {}
 
     public function open(
@@ -117,6 +124,55 @@ final class ConfirmationService
                 [
                     'text' => $text,
                     'buttons' => $buttons,
+                ],
+                $telegramId,
+            );
+
+            return PendingConfirmation::query()->findOrFail($id);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    public function openReminderResponse(
+        IncomingMessage $message,
+        array $payload,
+        string $question,
+    ): PendingConfirmation {
+        return DB::transaction(function () use ($message, $payload, $question): PendingConfirmation {
+            DB::statement("SET LOCAL TIME ZONE 'UTC'");
+            $telegramId = (int) $message->telegram_id;
+            $chatId = (int) ($message->chat_id ?? $message->telegram_id);
+            $this->supersede($telegramId);
+
+            $now = CarbonImmutable::now('UTC');
+            $expireHours = max(1, (int) Settings::get('confirm.expire_hours'));
+            $id = (int) DB::table('pending_confirmations')->insertGetId([
+                'telegram_id' => $telegramId,
+                'chat_id' => $chatId,
+                'bot_message_id' => 0,
+                'pesan_masuk_id' => (int) $message->id,
+                'parse_result_id' => null,
+                'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'state' => ConfirmationState::Menunggu->value,
+                'expires_at' => $now->addHours($expireHours),
+                'created_at' => $now,
+                'closed_at' => null,
+            ]);
+
+            $this->outbox->enqueue(
+                "confirm:{$id}:question",
+                $chatId,
+                'tombol',
+                [
+                    'text' => $question."\n\n".self::NOTICE,
+                    'buttons' => [
+                        [
+                            ['text' => 'Ya, lanjutkan', 'callback_data' => "c:{$id}:ya"],
+                            ['text' => 'Batalkan', 'callback_data' => "c:{$id}:batal"],
+                        ],
+                    ],
                 ],
                 $telegramId,
             );
@@ -552,6 +608,29 @@ final class ConfirmationService
                 $this->enqueueEditSummary($row, null, self::RESULT_REJECTED, (int) ($message->message_id ?? 0));
 
                 return self::RESULT_REJECTED;
+            }
+
+            if (($payload['jenis'] ?? null) === 'reminder_response'
+                && in_array($action, ['ya', 'setuju', 'simpan'], true)) {
+                $replyText = $this->applyReminderResponse($payload, $message);
+
+                if ($replyText === null) {
+                    return self::RESULT_STALE;
+                }
+
+                $effectiveMessageId = (int) $row->bot_message_id > 0
+                    ? (int) $row->bot_message_id
+                    : (int) ($message->message_id ?? 0);
+                $this->closeRow($row, ConfirmationState::Dijawab, $now, $effectiveMessageId);
+                $row->bot_message_id = $effectiveMessageId;
+                $this->enqueueEditSummary(
+                    $row,
+                    ['reply' => ['text' => $replyText, 'buttons' => []]],
+                    self::RESULT_APPROVED,
+                    $effectiveMessageId,
+                );
+
+                return self::RESULT_APPROVED;
             }
 
             if (in_array($action, ['ya', 'setuju', 'simpan'], true)
@@ -1246,6 +1325,103 @@ final class ConfirmationService
             ->update(['payload' => json_encode($nextPayload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
 
         return $id;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function applyReminderResponse(array $payload, IncomingMessage $message): ?string
+    {
+        $scheduleId = $payload['schedule_id'] ?? null;
+        $action = $payload['aksi'] ?? null;
+        $version = $payload['version'] ?? null;
+
+        if (! is_numeric($scheduleId) || ! is_numeric($version) || ! in_array($action, ['sudah', 'batal'], true)) {
+            return null;
+        }
+
+        $schedule = Schedule::withTrashed()->with('client')->find((int) $scheduleId);
+
+        if (! $schedule instanceof Schedule) {
+            return null;
+        }
+
+        if ($schedule->trashed() || $schedule->status->value !== 'terjadwal') {
+            return null;
+        }
+
+        if ((int) $schedule->version !== (int) $version) {
+            return null;
+        }
+
+        $actor = (string) $message->telegram_id;
+
+        if ($action === 'sudah') {
+            try {
+                $updated = $this->scheduleService->completeFromBot($schedule, (int) $version, $actor);
+            } catch (VersionMismatchException|ValidationException) {
+                return null;
+            }
+
+            $this->audit->log(
+                $actor,
+                'reminder_response',
+                [
+                    'schedule_id' => (int) $updated->id,
+                    'aksi' => 'sudah',
+                    'version' => (int) $version,
+                ],
+                'schedule',
+                (int) $updated->id,
+            );
+            $this->audit->log(
+                $actor,
+                'status_changed',
+                [
+                    'schedule_id' => (int) $updated->id,
+                    'from' => 'terjadwal',
+                    'to' => 'selesai',
+                    'via' => 'reminder_response',
+                ],
+                'schedule',
+                (int) $updated->id,
+            );
+
+            return "Jadwal {$updated->code} ditandai selesai.";
+        }
+
+        $reply = $this->cancelEntry->cancel($schedule, $message);
+        $fresh = $schedule->fresh();
+
+        $this->audit->log(
+            $actor,
+            'reminder_response',
+            [
+                'schedule_id' => (int) $schedule->id,
+                'aksi' => 'batal',
+                'version' => (int) $version,
+                'result' => $fresh?->status->value === 'dibatalkan' ? 'dibatalkan' : 'tidak_berubah',
+            ],
+            'schedule',
+            (int) $schedule->id,
+        );
+
+        if ($fresh?->status->value === 'dibatalkan') {
+            $this->audit->log(
+                $actor,
+                'status_changed',
+                [
+                    'schedule_id' => (int) $schedule->id,
+                    'from' => 'terjadwal',
+                    'to' => 'dibatalkan',
+                    'via' => 'reminder_response',
+                ],
+                'schedule',
+                (int) $schedule->id,
+            );
+        }
+
+        return (string) ($reply['text'] ?? 'Tidak ada perubahan.');
     }
 
     private function closeRow(object $row, ConfirmationState $state, CarbonImmutable $now, ?int $botMessageId = null): void

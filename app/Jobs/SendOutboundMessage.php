@@ -80,24 +80,63 @@ class SendOutboundMessage implements ShouldQueue
             return;
         }
 
-        if (preg_match('/^reminder:pagi:(\d{4}-\d{2}-\d{2})$/', (string) $fresh->idempotency_key, $match) !== 1) {
+        $key = (string) $fresh->idempotency_key;
+
+        if (preg_match('/^reminder:pagi:(\d{4}-\d{2}-\d{2})$/', $key, $match) === 1) {
+            if ($fresh->status === OutboundStatus::Terkirim) {
+                DB::table('pengingat_log')
+                    ->where('schedule_id', null)
+                    ->where('kind', 'pagi')
+                    ->where('date', $match[1])
+                    ->update([
+                        'sent_at' => now('UTC'),
+                        'failed_at' => null,
+                    ]);
+            } elseif ($fresh->status === OutboundStatus::Gagal) {
+                DB::table('pengingat_log')
+                    ->where('schedule_id', null)
+                    ->where('kind', 'pagi')
+                    ->where('date', $match[1])
+                    ->update([
+                        'sent_at' => null,
+                        'failed_at' => now('UTC'),
+                    ]);
+            }
+
             return;
         }
 
+        if (preg_match('/^reminder:susulan_30:(\d+):(\d{4}-\d{2}-\d{2}):(\d+)$/', $key, $match) !== 1) {
+            return;
+        }
+
+        $scheduleId = (int) $match[1];
+        $date = $match[2];
+
         if ($fresh->status === OutboundStatus::Terkirim) {
             DB::table('pengingat_log')
-                ->where('schedule_id', null)
-                ->where('kind', 'pagi')
-                ->where('date', $match[1])
+                ->where('schedule_id', $scheduleId)
+                ->where('kind', 'susulan_30')
+                ->where('date', $date)
                 ->update([
                     'sent_at' => now('UTC'),
                     'failed_at' => null,
                 ]);
         } elseif ($fresh->status === OutboundStatus::Gagal) {
+            $prefix = "reminder:susulan_30:{$scheduleId}:{$date}:";
+            $otherSent = DB::table('outbound_messages')
+                ->where('idempotency_key', 'like', $prefix.'%')
+                ->where('status', 'terkirim')
+                ->exists();
+
+            if ($otherSent) {
+                return;
+            }
+
             DB::table('pengingat_log')
-                ->where('schedule_id', null)
-                ->where('kind', 'pagi')
-                ->where('date', $match[1])
+                ->where('schedule_id', $scheduleId)
+                ->where('kind', 'susulan_30')
+                ->where('date', $date)
                 ->update([
                     'sent_at' => null,
                     'failed_at' => now('UTC'),

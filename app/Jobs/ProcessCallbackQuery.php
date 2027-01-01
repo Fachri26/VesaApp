@@ -7,6 +7,7 @@ use App\Models\IncomingMessage;
 use App\Services\Bot\ExpenseCallbackHandler;
 use App\Services\Bot\ScheduleCallbackHandler;
 use App\Services\Messaging\Outbox;
+use App\Services\Reminders\ReminderResponseHandler;
 use App\Services\Telegram\ConfirmationCallback;
 use App\Services\Telegram\ConfirmationService;
 use App\Services\Telegram\ExpenseCallback;
@@ -38,11 +39,13 @@ class ProcessCallbackQuery implements ShouldQueue
         Outbox $outbox,
         ?ScheduleCallbackHandler $scheduleCallbacks = null,
         ?ExpenseCallbackHandler $expenseCallbacks = null,
+        ?ReminderResponseHandler $reminderResponses = null,
     ): void {
         $scheduleCallbacks ??= app(ScheduleCallbackHandler::class);
         $expenseCallbacks ??= app(ExpenseCallbackHandler::class);
+        $reminderResponses ??= app(ReminderResponseHandler::class);
 
-        DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks, $expenseCallbacks): void {
+        DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks, $expenseCallbacks, $reminderResponses): void {
             DB::statement("SET LOCAL TIME ZONE 'UTC'");
             $message = IncomingMessage::query()
                 ->whereKey($this->messageId)
@@ -58,6 +61,21 @@ class ProcessCallbackQuery implements ShouldQueue
             }
 
             $data = $message->callback_data;
+
+            if (is_string($data) && str_starts_with($data, 'r30:')) {
+                $text = $reminderResponses->handle($message, $data);
+                $this->answer($message, $outbox, $text);
+                DB::table('pesan_masuk')
+                    ->where('id', $message->id)
+                    ->update([
+                        'status' => MessageStatus::Selesai->value,
+                        'processed_at' => CarbonImmutable::now('UTC'),
+                        'lease_until' => null,
+                        'last_error' => null,
+                    ]);
+
+                return;
+            }
 
             try {
                 $scheduleCallback = ScheduleCallback::parse($data);
