@@ -36,7 +36,7 @@ class UnitTest extends TestCase
         $this->assertMatchesRegularExpression('/^U-\d+$/', $unit->code);
         $this->assertSame(UnitStatus::Diterima, $unit->fresh()->status);
         $checklist = $unit->fresh()->checklist;
-        $this->assertSame(['unit', 'charger'], $checklist['bawaan']);
+        $this->assertSame(['unit'], $checklist['bawaan']);
         $this->assertSame([], $checklist['kurang']);
         $this->assertSame([], $checklist['lebih']);
         $this->assertSame(['bawaan', 'kurang', 'lebih'], array_values(array_intersect(['bawaan', 'kurang', 'lebih'], array_keys($checklist))));
@@ -202,15 +202,15 @@ class UnitTest extends TestCase
     {
         $client = Client::factory()->create();
 
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'diambil', null));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'diterima', '2026-12-30 10:00:00+00'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":["'.str_repeat('x', 101).'"],"lebih":[]}'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":'.json_encode(array_fill(0, 51, 'a')).',"lebih":[]}'));
-        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'utang', null));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'diambil', null));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'diterima', '2026-12-30 10:00:00+00'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":["'.str_repeat('x', 101).'"],"lebih":[]}'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":'.json_encode(array_fill(0, 51, 'a')).',"lebih":[]}'));
+        $this->assertQueryFails(fn () => $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'utang', null));
 
-        $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":["tas"],"lebih":[]}');
-        $this->rawInsertUnit($client->id, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}', 'diambil', '2026-12-30 10:00:00+00');
+        $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":["tas"],"lebih":[]}');
+        $this->rawInsertUnit($client->id, '{"bawaan":["unit"],"kurang":[],"lebih":[]}', 'diambil', '2026-12-30 10:00:00+00');
         $this->assertSame(2, Unit::query()->count());
     }
 

@@ -114,7 +114,7 @@ class UnitPurgeTest extends TestCase
 
             $unitStatement = $pdo->prepare(<<<'SQL'
                 INSERT INTO units (code, client_id, checklist, status, collected_at)
-                VALUES (?, ?, '{"bawaan":["unit","charger"],"kurang":[],"lebih":[]}'::jsonb, 'diambil', CAST(? AS timestamptz))
+                VALUES (?, ?, '{"bawaan":["unit"],"kurang":[],"lebih":[]}'::jsonb, 'diambil', CAST(? AS timestamptz))
                 RETURNING id
             SQL);
             $unitStatement->execute([

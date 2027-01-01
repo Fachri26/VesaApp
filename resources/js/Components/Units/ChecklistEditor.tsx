@@ -22,7 +22,7 @@ const ITEM_LABELS: Record<string, string> = {
     charger: 'Charger',
 };
 
-const COMMON_ITEMS = ['Mouse', 'Tas laptop', 'Kabel', 'Adaptor'];
+const COMMON_ITEMS = ['Charger', 'Mouse', 'Tas laptop', 'Kabel', 'Adaptor'];
 
 function itemLabel(item: string): string {
     return ITEM_LABELS[item] ?? item;
@@ -85,7 +85,7 @@ export default function ChecklistEditor({
 
     const save = () => {
         onSave({
-            bawaan: ['unit', 'charger'],
+            bawaan: ['unit'],
             kurang,
             lebih,
         });
@@ -104,8 +104,8 @@ export default function ChecklistEditor({
             <div className="mt-4">
                 <h3 className="text-label font-semibold text-text">Bawaan (wajib)</h3>
                 <p className="mt-1 text-xs text-text-muted">
-                    Unit dan charger selalu masuk checklist dan tidak dapat dihapus. Barang lain dicatat sebagai barang
-                    kurang atau lebih.
+                    Unit selalu masuk checklist dan tidak dapat dihapus. Barang lain, termasuk charger, dicatat sebagai
+                    barang kurang atau lebih.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-4">
                     {checklist.bawaan.map((item) => (

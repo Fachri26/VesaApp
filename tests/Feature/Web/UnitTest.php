@@ -29,7 +29,7 @@ class UnitTest extends TestCase
         $service->transition($diagnosa, UnitStatus::Diagnosa, 1, 'admin@contoh.test', 'admin');
         $service->updateChecklist(
             $diagnosa,
-            ['bawaan' => ['unit', 'charger'], 'kurang' => ['tas'], 'lebih' => ['kabel']],
+            ['bawaan' => ['unit'], 'kurang' => ['tas'], 'lebih' => ['kabel']],
             2,
             'admin@contoh.test',
             'admin',
@@ -108,7 +108,7 @@ class UnitTest extends TestCase
                     ->where('defaults.client_id', $client->id)
                     ->where('defaults.schedule_id', $schedule->id)
                     ->where('checklistDefault', [
-                        'bawaan' => ['unit', 'charger'],
+                        'bawaan' => ['unit'],
                         'kurang' => [],
                         'lebih' => [],
                     ]);
@@ -133,7 +133,7 @@ class UnitTest extends TestCase
         $this->assertSame($client->id, $unit->client_id);
         $this->assertSame($schedule->id, $unit->schedule_id);
         $this->assertSame('diterima', $unit->status->value);
-        $this->assertSame(['unit', 'charger'], $unit->checklist['bawaan']);
+        $this->assertSame(['unit'], $unit->checklist['bawaan']);
         $this->assertSame([], $unit->checklist['kurang']);
         $this->assertSame([], $unit->checklist['lebih']);
 
@@ -214,7 +214,7 @@ class UnitTest extends TestCase
         $unit = $this->makeUnit();
 
         $checklist = [
-            'bawaan' => ['unit', 'charger'],
+            'bawaan' => ['unit'],
             'kurang' => ['tas'],
             'lebih' => ['kabel'],
         ];
@@ -235,7 +235,7 @@ class UnitTest extends TestCase
         $this->actingAs($admin)
             ->post("/unit/{$unit->id}/checklist", [
                 'checklist' => [
-                    'bawaan' => ['unit', 'charger'],
+                    'bawaan' => ['unit'],
                     'kurang' => ['tas', 'remote'],
                     'lebih' => [],
                 ],
@@ -250,7 +250,7 @@ class UnitTest extends TestCase
 
         $this->actingAs($admin)
             ->post("/unit/{$unit->id}/checklist", [
-                'checklist' => ['bawaan' => ['unit'], 'kurang' => [], 'lebih' => []],
+                'checklist' => ['bawaan' => ['unit', 'charger'], 'kurang' => [], 'lebih' => []],
                 'version' => 2,
             ])
             ->assertStatus(422)

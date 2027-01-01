@@ -16,7 +16,7 @@ class UnitChecklist
     public static function default(): array
     {
         return [
-            'bawaan' => ['unit', 'charger'],
+            'bawaan' => ['unit'],
             'kurang' => [],
             'lebih' => [],
         ];
@@ -38,7 +38,7 @@ class UnitChecklist
             throw new InvalidArgumentException('Checklist unit harus memiliki kunci bawaan, kurang, dan lebih.');
         }
 
-        if ($checklist['bawaan'] !== ['unit', 'charger']) {
+        if ($checklist['bawaan'] !== ['unit']) {
             throw new InvalidArgumentException('Checklist bawaan unit tidak sah.');
         }
 

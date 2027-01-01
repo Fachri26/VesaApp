@@ -55,7 +55,7 @@ function showProps(overrides: Record<string, unknown> = {}) {
             code: 'U-7',
             client: { id: 2, name: 'Bu Sari', address: 'Jl. Melati 1' },
             schedule: null,
-            checklist: { bawaan: ['unit', 'charger'], kurang: [], lebih: [] },
+            checklist: { bawaan: ['unit'], kurang: [], lebih: [] },
             status: 'diterima',
             status_label: 'Diterima',
             collected_at: null,
@@ -216,7 +216,7 @@ describe('Units/Show', () => {
         expect(postMock).toHaveBeenCalledWith(
             '/unit/7/checklist',
             {
-                checklist: { bawaan: ['unit', 'charger'], kurang: ['tas'], lebih: [] },
+                checklist: { bawaan: ['unit'], kurang: ['tas'], lebih: [] },
                 version: 1,
             },
             expect.objectContaining({ preserveScroll: true }),
@@ -226,6 +226,12 @@ describe('Units/Show', () => {
     it('menambah barang kurang lewat pilihan cepat dan menonaktifkan pilihan yang sudah dipakai', async () => {
         const user = userEvent.setup();
         render(<UnitShow />);
+
+        expect(screen.queryByRole('checkbox', { name: 'Charger' })).toBeNull();
+
+        const quickCharger = screen.getAllByRole('button', { name: '+ Charger' })[0];
+        await user.click(quickCharger);
+        expect(quickCharger).toBeDisabled();
 
         const quickMouse = screen.getAllByRole('button', { name: '+ Mouse' })[0];
         await user.click(quickMouse);
@@ -237,7 +243,7 @@ describe('Units/Show', () => {
         expect(postMock).toHaveBeenCalledWith(
             '/unit/7/checklist',
             {
-                checklist: { bawaan: ['unit', 'charger'], kurang: ['Mouse'], lebih: [] },
+                checklist: { bawaan: ['unit'], kurang: ['Charger', 'Mouse'], lebih: [] },
                 version: 1,
             },
             expect.objectContaining({ preserveScroll: true }),
