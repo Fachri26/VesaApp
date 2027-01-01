@@ -8,7 +8,6 @@ use App\Models\Schedule;
 use App\Services\Messaging\Exceptions\BotBlockedException;
 use App\Services\Messaging\Exceptions\RateLimitedException;
 use App\Services\Telegram\ConfirmationService;
-use App\Support\Wib;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
@@ -31,8 +30,7 @@ class OutboxAcceptanceTest extends AcceptanceTestCase
         $this->flushRouteControllers();
         $channel->failWith[] = new RateLimitedException(5);
 
-        $today = Wib::now()->format('d/m');
-        $raw = "[{$today}, 09:00] Teknisi: beli ram 250rb buat Bu Contoh";
+        $raw = '[27/12, 09:00] Teknisi: beli ram 250rb buat Bu Contoh';
         [$expense, $message] = $this->createExpenseViaMessage($raw, $this->buContohExpenseEntry(), 201);
 
         $this->assertSame(1, Expense::query()->count());
@@ -82,8 +80,7 @@ class OutboxAcceptanceTest extends AcceptanceTestCase
         $this->flushRouteControllers();
         $channel->failWith[] = new BotBlockedException;
 
-        $today = Wib::now()->format('d/m');
-        $raw = "[{$today}, 09:00] Teknisi: beli ram 250rb buat Bu Contoh";
+        $raw = '[27/12, 09:00] Teknisi: beli ram 250rb buat Bu Contoh';
         [$expense, $message] = $this->createExpenseViaMessage($raw, $this->buContohExpenseEntry(), 202);
 
         $this->assertSame(1, Expense::query()->count());
