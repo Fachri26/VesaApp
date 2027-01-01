@@ -8,7 +8,6 @@ use App\Models\Schedule;
 use App\Services\Messaging\Exceptions\BotBlockedException;
 use App\Services\Messaging\Exceptions\RateLimitedException;
 use App\Services\Telegram\ConfirmationService;
-use App\Support\Wib;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\Group;
@@ -26,13 +25,13 @@ class OutboxAcceptanceTest extends AcceptanceTestCase
 
     public function test_kegagalan_kirim_setelah_commit_tidak_membatalkan_atau_menggandakan_entri_dan_dicoba_ulang_sesuai_retry_after(): void
     {
+        $this->freezeWib('2026-12-27 09:00:00');
         $this->activeTelegramUser(1001);
         $channel = $this->bindChannel();
         $this->flushRouteControllers();
         $channel->failWith[] = new RateLimitedException(5);
 
-        $today = Wib::now()->format('d/m');
-        $raw = "[{$today}, 09:00] Teknisi: beli ram 250rb buat Bu Contoh";
+        $raw = '[27/12, 09:00] Teknisi: beli ram 250rb buat Bu Contoh';
         [$expense, $message] = $this->createExpenseViaMessage($raw, $this->buContohExpenseEntry(), 201);
 
         $this->assertSame(1, Expense::query()->count());
@@ -61,7 +60,7 @@ class OutboxAcceptanceTest extends AcceptanceTestCase
 
         DB::table('outbound_messages')
             ->where('id', $outbound->id)
-            ->update(['available_at' => DB::raw("now() - interval '1 second'")]);
+            ->update(['available_at' => CarbonImmutable::now('UTC')->subSecond()]);
 
         app()->call([new SendOutboundMessage((int) $outbound->id), 'handle']);
 
@@ -77,13 +76,13 @@ class OutboxAcceptanceTest extends AcceptanceTestCase
 
     public function test_kegagalan_permanen_403_menandai_gagal_tanpa_retry(): void
     {
+        $this->freezeWib('2026-12-27 09:00:00');
         $this->activeTelegramUser(1001);
         $channel = $this->bindChannel();
         $this->flushRouteControllers();
         $channel->failWith[] = new BotBlockedException;
 
-        $today = Wib::now()->format('d/m');
-        $raw = "[{$today}, 09:00] Teknisi: beli ram 250rb buat Bu Contoh";
+        $raw = '[27/12, 09:00] Teknisi: beli ram 250rb buat Bu Contoh';
         [$expense, $message] = $this->createExpenseViaMessage($raw, $this->buContohExpenseEntry(), 202);
 
         $this->assertSame(1, Expense::query()->count());
