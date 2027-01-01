@@ -23,6 +23,7 @@ final class MessageProcessor
         private readonly LongMessageGuard $longMessages,
         private readonly AiUnavailableGuard $aiUnavailable,
         private readonly ConfirmationService $confirmations,
+        private readonly UnitBotHandler $unitBot,
         private readonly CommandRouter $commands,
     ) {}
 
@@ -84,7 +85,9 @@ final class MessageProcessor
         }
 
         if ($message->update_type === 'message' && $message->update_kind === 'text') {
-            $handled = $this->confirmations->handleTextReply($message) || $this->commands->handle($message);
+            $handled = $this->confirmations->handleTextReply($message)
+                || $this->unitBot->handle($message)
+                || $this->commands->handle($message);
 
             if ($handled) {
                 $this->markSelesai($messageId);
