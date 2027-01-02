@@ -20,6 +20,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Throwable;
 
 class ProcessCallbackQuery implements ShouldQueue
 {
@@ -41,30 +42,93 @@ class ProcessCallbackQuery implements ShouldQueue
         ?ExpenseCallbackHandler $expenseCallbacks = null,
         ?ReminderResponseHandler $reminderResponses = null,
     ): void {
-        $scheduleCallbacks ??= app(ScheduleCallbackHandler::class);
-        $expenseCallbacks ??= app(ExpenseCallbackHandler::class);
-        $reminderResponses ??= app(ReminderResponseHandler::class);
+        if (! $this->claim()) {
+            return;
+        }
 
-        DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks, $expenseCallbacks, $reminderResponses): void {
-            DB::statement("SET LOCAL TIME ZONE 'UTC'");
-            $message = IncomingMessage::query()
-                ->whereKey($this->messageId)
-                ->lockForUpdate()
-                ->first();
+        $message = IncomingMessage::query()->find($this->messageId);
 
-            if ($message === null || $message->update_type !== 'callback_query') {
-                return;
-            }
+        if (! $message instanceof IncomingMessage) {
+            return;
+        }
 
-            if ($message->status === MessageStatus::Selesai) {
-                return;
-            }
+        $maxAttempts = max(1, (int) config('vesa.queue.max_attempts', 3));
 
-            $data = $message->callback_data;
+        if ((int) $message->attempts > $maxAttempts) {
+            $this->markGagal($message->id, 'max_attempts');
 
-            if (is_string($data) && str_starts_with($data, 'r30:')) {
-                $text = $reminderResponses->handle($message, $data);
-                $this->answer($message, $outbox, $text);
+            return;
+        }
+
+        try {
+            $scheduleCallbacks ??= app(ScheduleCallbackHandler::class);
+            $expenseCallbacks ??= app(ExpenseCallbackHandler::class);
+            $reminderResponses ??= app(ReminderResponseHandler::class);
+
+            DB::transaction(function () use ($confirmations, $outbox, $scheduleCallbacks, $expenseCallbacks, $reminderResponses): void {
+                DB::statement("SET LOCAL TIME ZONE 'UTC'");
+                $message = IncomingMessage::query()
+                    ->whereKey($this->messageId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($message === null || $message->update_type !== 'callback_query') {
+                    return;
+                }
+
+                if ($message->status === MessageStatus::Selesai) {
+                    return;
+                }
+
+                $data = $message->callback_data;
+
+                if (is_string($data) && str_starts_with($data, 'r30:')) {
+                    $text = $reminderResponses->handle($message, $data);
+                    $this->answer($message, $outbox, $text);
+                    DB::table('pesan_masuk')
+                        ->where('id', $message->id)
+                        ->update([
+                            'status' => MessageStatus::Selesai->value,
+                            'processed_at' => CarbonImmutable::now('UTC'),
+                            'lease_until' => null,
+                            'last_error' => null,
+                        ]);
+
+                    return;
+                }
+
+                try {
+                    $scheduleCallback = ScheduleCallback::parse($data);
+                } catch (InvalidArgumentException) {
+                    $scheduleCallback = false;
+                }
+
+                try {
+                    $expenseCallback = ExpenseCallback::parse($data);
+                } catch (InvalidArgumentException) {
+                    $expenseCallback = false;
+                }
+
+                if ($scheduleCallback instanceof ScheduleCallback) {
+                    $text = $scheduleCallbacks->handle($message, $scheduleCallback);
+                    $this->answer($message, $outbox, $text);
+                } elseif ($expenseCallback instanceof ExpenseCallback) {
+                    $text = $expenseCallbacks->handle($message, $expenseCallback);
+                    $this->answer($message, $outbox, $text);
+                } else {
+                    try {
+                        $callback = ConfirmationCallback::parse($data);
+                    } catch (InvalidArgumentException) {
+                        $callback = false;
+                    }
+
+                    if ($callback === false || $callback === null) {
+                        $this->answer($message, $outbox, ConfirmationService::STALE_TEXT);
+                    } elseif ($callback instanceof ConfirmationCallback) {
+                        $confirmations->handleCallback($message, $callback);
+                    }
+                }
+
                 DB::table('pesan_masuk')
                     ->where('id', $message->id)
                     ->update([
@@ -73,51 +137,81 @@ class ProcessCallbackQuery implements ShouldQueue
                         'lease_until' => null,
                         'last_error' => null,
                     ]);
+            });
+        } catch (Throwable $exception) {
+            $this->rescheduleOrFail($message, $this->reasonCodeFor($exception));
+        }
+    }
 
-                return;
-            }
+    private function claim(): bool
+    {
+        $leaseMinutes = max(1, (int) config('vesa.timeouts.message_lease_minutes', 2));
+        $now = CarbonImmutable::now('UTC')->startOfSecond();
+        $nowParam = $now->format('Y-m-d H:i:sP');
+        $leaseUntilParam = $now->addMinutes($leaseMinutes)->format('Y-m-d H:i:sP');
 
-            try {
-                $scheduleCallback = ScheduleCallback::parse($data);
-            } catch (InvalidArgumentException) {
-                $scheduleCallback = false;
-            }
+        $claimed = DB::selectOne(
+            <<<'SQL'
+            UPDATE pesan_masuk
+            SET status = 'diproses',
+                lease_until = ?::timestamptz,
+                attempts = attempts + 1
+            WHERE id = ?
+              AND update_type = 'callback_query'
+              AND status IN ('menunggu', 'diproses')
+              AND (status = 'menunggu' OR lease_until < ?::timestamptz)
+              AND available_at <= ?::timestamptz
+            RETURNING id
+            SQL,
+            [$leaseUntilParam, $this->messageId, $nowParam, $nowParam],
+        );
 
-            try {
-                $expenseCallback = ExpenseCallback::parse($data);
-            } catch (InvalidArgumentException) {
-                $expenseCallback = false;
-            }
+        return $claimed !== null;
+    }
 
-            if ($scheduleCallback instanceof ScheduleCallback) {
-                $text = $scheduleCallbacks->handle($message, $scheduleCallback);
-                $this->answer($message, $outbox, $text);
-            } elseif ($expenseCallback instanceof ExpenseCallback) {
-                $text = $expenseCallbacks->handle($message, $expenseCallback);
-                $this->answer($message, $outbox, $text);
-            } else {
-                try {
-                    $callback = ConfirmationCallback::parse($data);
-                } catch (InvalidArgumentException) {
-                    $callback = false;
-                }
+    private function rescheduleOrFail(IncomingMessage $message, string $reasonCode): void
+    {
+        $maxAttempts = max(1, (int) config('vesa.queue.max_attempts', 3));
 
-                if ($callback === false || $callback === null) {
-                    $this->answer($message, $outbox, ConfirmationService::STALE_TEXT);
-                } elseif ($callback instanceof ConfirmationCallback) {
-                    $confirmations->handleCallback($message, $callback);
-                }
-            }
+        if ((int) $message->attempts >= $maxAttempts) {
+            $this->markGagal($message->id, $reasonCode);
 
-            DB::table('pesan_masuk')
-                ->where('id', $message->id)
-                ->update([
-                    'status' => MessageStatus::Selesai->value,
-                    'processed_at' => CarbonImmutable::now('UTC'),
-                    'lease_until' => null,
-                    'last_error' => null,
-                ]);
-        });
+            return;
+        }
+
+        $delays = config('vesa.queue.retry_delays_seconds', [30, 120]);
+        $delays = is_array($delays) && $delays !== [] ? array_values($delays) : [30, 120];
+        $index = max(0, (int) $message->attempts - 1);
+        $delay = max(0, (int) ($delays[min($index, count($delays) - 1)] ?? 30));
+
+        DB::table('pesan_masuk')
+            ->where('id', $message->id)
+            ->where('status', 'diproses')
+            ->update([
+                'status' => 'menunggu',
+                'lease_until' => null,
+                'available_at' => CarbonImmutable::now('UTC')->startOfSecond()->addSeconds($delay),
+                'last_error' => $reasonCode,
+            ]);
+    }
+
+    private function markGagal(int $messageId, string $reasonCode): void
+    {
+        DB::table('pesan_masuk')
+            ->where('id', $messageId)
+            ->where('status', 'diproses')
+            ->update([
+                'status' => 'gagal',
+                'lease_until' => null,
+                'last_error' => $reasonCode,
+            ]);
+    }
+
+    private function reasonCodeFor(Throwable $exception): string
+    {
+        $short = class_basename($exception);
+
+        return $short === '' ? 'processing_error' : strtolower($short);
     }
 
     private function answer(IncomingMessage $message, Outbox $outbox, string $text): void
