@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\AccessToken;
 use App\Models\BusinessProfile;
 use App\Models\Document;
 use App\Models\Payment;
@@ -13,6 +14,7 @@ use App\Policies\DashboardPolicy;
 use App\Policies\DataExportPolicy;
 use App\Policies\DocumentPolicy;
 use App\Policies\PaymentPolicy;
+use App\Policies\PortalPolicy;
 use App\Policies\ReceiptPolicy;
 use App\Policies\ReceivablePolicy;
 use App\Policies\ReplayPolicy;
@@ -94,6 +96,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(DashboardPolicy::class, DashboardPolicy::class);
         Gate::policy(Unit::class, UnitPolicy::class);
         Gate::policy(UnitPolicy::class, UnitPolicy::class);
+        Gate::policy(AccessToken::class, PortalPolicy::class);
 
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K1Handler::class));
         $this->app->make(ConflictRegistry::class)->register($this->app->make(K2Handler::class));
@@ -133,7 +136,12 @@ class AppServiceProvider extends ServiceProvider
         }
 
         RateLimiter::for('portal', function (Request $request) {
-            $token = (string) ($request->route('token') ?? $request->bearerToken() ?? '');
+            $token = (string) (
+                $request->route('token')
+                ?? $request->query('access_token_id')
+                ?? $request->bearerToken()
+                ?? ''
+            );
 
             return Limit::perMinute(30)
                 ->by('portal:'.($request->ip() ?: 'unknown').':'.hash('sha256', $token));

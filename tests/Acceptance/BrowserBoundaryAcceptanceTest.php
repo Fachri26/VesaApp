@@ -6,6 +6,8 @@ use App\Models\Document;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Services\Documents\Pdf\DocumentPdfRenderer;
+use App\Services\Portal\PortalTokenService;
+use App\Services\Units\UnitService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\Group;
@@ -175,11 +177,76 @@ class BrowserBoundaryAcceptanceTest extends AcceptanceTestCase
         );
     }
 
-    public function test_portal_belum_ada_ditandai_belum_teruji(): void
+    public function test_portal_tidak_membocorkan_shared_props_admin_dan_memuat_header_keamanan(): void
     {
-        $this->markTestIncomplete(
-            'Portal klien (T-058) belum ada; pemindaian props/HTML, header keamanan, dan pemisahan shared props portal belum dapat diuji.',
-        );
+        $this->freezeWib('2026-12-27 10:00:00');
+        $admin = $this->admin();
+        $this->bindChannel();
+        $this->activeTelegramUser(1001);
+        [$client, $contact] = $this->clientWithContact('Bu Contoh');
+
+        $scheduleRaw = '[27/12, 09:00] Teknisi: besok jam 10 servis laptop Bu Contoh';
+        [$schedule] = $this->createScheduleViaMessage($scheduleRaw, $this->scheduleEntry([
+            'klien' => ['placeholder' => null, 'nama_mentah' => 'Bu Contoh'],
+            'tanggal' => ['teks' => 'besok', 'bubble_index' => 0],
+            'waktu' => ['teks' => 'jam 10', 'bubble_index' => 0],
+        ]), 101);
+
+        $unit = app(UnitService::class)->create([
+            'client_id' => $client->id,
+            'schedule_id' => $schedule->id,
+        ], 'admin@contoh.test', 'admin');
+
+        $this->bindRenderer();
+        $invoice = $this->createInvoiceDraft($admin, $client, $contact);
+        $this->finalizeInvoice($invoice, $admin);
+
+        $tokens = app(PortalTokenService::class);
+        $unitToken = $tokens->issueForUnit($unit, 'admin@contoh.test')['plain_token'];
+        $scheduleToken = $tokens->issueForSchedule($schedule, 'admin@contoh.test')['plain_token'];
+
+        $portalUris = [
+            '/s/'.$unitToken,
+            '/s/'.$scheduleToken,
+        ];
+
+        foreach ($portalUris as $uri) {
+            $response = $this->actingAs($admin)->get($uri);
+            $response->assertOk();
+            $this->assertPortalSecurityHeaders($response, $uri);
+
+            $page = $this->inertiaPage($response);
+            $this->assertSame('Portal/Show', $page['component']);
+            $this->assertSame(['errors', 'portal'], array_keys($page['props']));
+            $this->assertArrayNotHasKey('auth', $page['props']);
+            $this->assertArrayNotHasKey('nav', $page['props']);
+            $this->assertArrayNotHasKey('bot', $page['props']);
+            $this->assertNoForbiddenKeys($page['props'], $uri);
+
+            $encodedProps = json_encode($page['props'], JSON_THROW_ON_ERROR);
+            foreach (['auth', 'reviewCount', 'bot', 'health', 'password', 'remember_token', 'token_hash'] as $marker) {
+                $this->assertStringNotContainsString($marker, $encodedProps, "Penanda '{$marker}' bocor di props {$uri}.");
+            }
+
+            $html = (string) $response->getContent();
+            $decodedHtml = html_entity_decode($html, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $this->assertStringContainsString('Portal klien - VesaApp', $html);
+            $this->assertStringNotContainsString('csrf-token', $html);
+            $this->assertDoesNotMatchRegularExpression('/<script[^>]+src=["\']https?:/i', $html);
+
+            foreach (['googletagmanager', 'google-analytics', 'facebook', 'hotjar', 'segment'] as $tracker) {
+                $this->assertStringNotContainsStringIgnoringCase($tracker, $html, "Tracker '{$tracker}' ada di {$uri}.");
+            }
+
+            foreach ($this->forbiddenBrowserKeys() as $key) {
+                $pattern = '/"'.preg_quote($key, '/').'"\s*:/i';
+                $this->assertDoesNotMatchRegularExpression(
+                    $pattern,
+                    $decodedHtml,
+                    "Kunci terlarang '{$key}' ditemukan di HTML {$uri}.",
+                );
+            }
+        }
     }
 
     private function inertiaPage(TestResponse $response): array
@@ -219,6 +286,36 @@ class BrowserBoundaryAcceptanceTest extends AcceptanceTestCase
                 $this->assertNoForbiddenKeys($child, $uri, $current, $allowMargin);
             }
         }
+    }
+
+    private function assertPortalSecurityHeaders(TestResponse $response, string $uri): void
+    {
+        $this->assertNotEmpty(
+            $response->headers->get('Content-Security-Policy'),
+            "CSP tidak ada pada {$uri}.",
+        );
+        $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'), "nosniff tidak ada pada {$uri}.");
+        $this->assertSame('DENY', $response->headers->get('X-Frame-Options'), "X-Frame-Options tidak sesuai pada {$uri}.");
+        $this->assertSame(
+            'no-referrer',
+            $response->headers->get('Referrer-Policy'),
+            "Referrer-Policy portal tidak sesuai pada {$uri}.",
+        );
+        $this->assertStringContainsString(
+            'camera=()',
+            (string) $response->headers->get('Permissions-Policy'),
+            "Permissions-Policy tidak ada pada {$uri}.",
+        );
+        $this->assertSame(
+            'noindex, nofollow',
+            $response->headers->get('X-Robots-Tag'),
+            "X-Robots-Tag tidak sesuai pada {$uri}.",
+        );
+        $this->assertStringContainsString(
+            'no-store',
+            (string) $response->headers->get('Cache-Control'),
+            "Cache-Control no-store tidak ada pada {$uri}.",
+        );
     }
 
     private function assertSecurityHeaders(TestResponse $response, string $uri): void

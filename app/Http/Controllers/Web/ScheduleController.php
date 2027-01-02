@@ -15,6 +15,7 @@ use App\Services\Schedules\ConflictDetector;
 use App\Services\Schedules\ScheduleConflictException;
 use App\Services\Schedules\ScheduleService;
 use App\Services\Settings\Settings;
+use App\Support\PortalTokenPresenter;
 use App\Support\Wib;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -58,11 +59,15 @@ class ScheduleController extends Controller
         $models = $query->orderBy('starts_at')->orderBy('id')->get();
         $conflictMap = $this->detector->conflictMap($models);
         $history = $this->historyFor($models);
-        $rows = $models->map(function (Schedule $schedule) use ($conflictMap, $history): array {
+        $portalTokens = PortalTokenPresenter::activeForSchedules(
+            $models->pluck('id')->map(static fn ($id): int => (int) $id)->all(),
+        );
+        $rows = $models->map(function (Schedule $schedule) use ($conflictMap, $history, $portalTokens): array {
             return $this->scheduleProps(
                 $schedule,
                 $conflictMap[(int) $schedule->id] ?? [],
                 $history[(int) $schedule->id] ?? [],
+                $portalTokens[(int) $schedule->id] ?? [],
             );
         })->all();
 
@@ -292,10 +297,15 @@ class ScheduleController extends Controller
     /**
      * @param  list<int>  $conflictIds
      * @param  list<array<string, mixed>>  $history
+     * @param  list<array<string, mixed>>  $portalTokens
      * @return array<string, mixed>
      */
-    private function scheduleProps(Schedule $schedule, array $conflictIds, array $history): array
-    {
+    private function scheduleProps(
+        Schedule $schedule,
+        array $conflictIds,
+        array $history,
+        array $portalTokens = [],
+    ): array {
         $status = $schedule->status->value;
         $jobType = $schedule->job_type->value;
 
@@ -327,6 +337,7 @@ class ScheduleController extends Controller
             'maps_url' => $this->messages->mapsUrl($schedule),
             'whatsapp_message' => $this->messages->whatsappMessage($schedule),
             'history' => $history,
+            'portal_tokens' => $portalTokens,
         ];
     }
 
