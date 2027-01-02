@@ -67,7 +67,9 @@ final class UpdateIntake
         }
 
         return DB::transaction(function () use ($updateId, $parsed): ?IncomingMessage {
-            $now = CarbonImmutable::now('UTC');
+            // Kolom timestamp di PostgreSQL berpresisi 0 detik; truncate agar
+            // available_at tidak dibulatkan ke detik berikutnya (masa depan).
+            $now = CarbonImmutable::now('UTC')->startOfSecond();
             $rawText = $parsed['raw_text'];
 
             $inserted = DB::table('pesan_masuk')->insertOrIgnore([

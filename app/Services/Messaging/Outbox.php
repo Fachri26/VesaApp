@@ -31,7 +31,7 @@ final class Outbox
         }
 
         $payload = $this->sanitizePayload($kind, $payload);
-        $now = CarbonImmutable::now('UTC');
+        $now = CarbonImmutable::now('UTC')->startOfSecond();
 
         $inserted = DB::table('outbound_messages')->insertOrIgnore([
             'idempotency_key' => $idempotencyKey,
@@ -62,7 +62,7 @@ final class Outbox
     public function claim(int $id): ?OutboundMessage
     {
         $leaseMinutes = max(1, (int) config('vesa.timeouts.outbound_lease_minutes', 2));
-        $now = CarbonImmutable::now('UTC');
+        $now = CarbonImmutable::now('UTC')->startOfSecond();
 
         $claimed = DB::selectOne(
             <<<'SQL'
@@ -87,7 +87,7 @@ final class Outbox
 
     public function markSent(OutboundMessage $message, ?int $telegramMessageId = null): void
     {
-        $now = CarbonImmutable::now('UTC');
+        $now = CarbonImmutable::now('UTC')->startOfSecond();
         $changes = [
             'status' => 'terkirim',
             'sent_at' => $now,
@@ -111,7 +111,7 @@ final class Outbox
         int $retryAfterSeconds = 0,
     ): void {
         $maxAttempts = max(1, (int) config('vesa.queue.outbox_max_attempts', 3));
-        $now = CarbonImmutable::now('UTC');
+        $now = CarbonImmutable::now('UTC')->startOfSecond();
 
         if ($permanent || (int) $message->attempts >= $maxAttempts) {
             DB::table('outbound_messages')
