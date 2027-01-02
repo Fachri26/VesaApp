@@ -3,6 +3,7 @@
 namespace App\Services\Health;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Throwable;
 
@@ -13,9 +14,12 @@ class HealthChecker
      */
     public function check(): array
     {
+        $disk = $this->diskOk();
+        $this->warnIfDiskUsageHigh();
+
         return [
             'database' => $this->databaseOk(),
-            'disk' => $this->diskOk(),
+            'disk' => $disk,
             'queue' => $this->queueOk(),
         ];
     }
@@ -38,9 +42,9 @@ class HealthChecker
 
     public function diskOk(): bool
     {
-        $path = (string) config('vesa.health.disk_path', storage_path());
+        $path = $this->diskPath();
 
-        if ($path === '' || ! is_dir($path)) {
+        if ($path === null) {
             return false;
         }
 
@@ -53,6 +57,37 @@ class HealthChecker
         return $free >= (int) config('vesa.health.min_free_bytes', 1_073_741_824);
     }
 
+    public function diskUsagePercent(): ?float
+    {
+        $path = $this->diskPath();
+
+        if ($path === null) {
+            return null;
+        }
+
+        $total = @disk_total_space($path);
+        $free = @disk_free_space($path);
+
+        if ($total === false || $free === false || $total <= 0) {
+            return null;
+        }
+
+        return round((($total - $free) / $total) * 100, 2);
+    }
+
+    public function diskWarning(): bool
+    {
+        $percent = $this->diskUsagePercent();
+
+        if ($percent === null) {
+            return false;
+        }
+
+        $threshold = (float) config('vesa.health.disk_warn_percent', 80);
+
+        return $percent >= $threshold;
+    }
+
     public function queueOk(): bool
     {
         try {
@@ -62,5 +97,28 @@ class HealthChecker
         } catch (Throwable) {
             return false;
         }
+    }
+
+    private function diskPath(): ?string
+    {
+        $path = (string) config('vesa.health.disk_path', storage_path());
+
+        if ($path === '' || ! is_dir($path)) {
+            return null;
+        }
+
+        return $path;
+    }
+
+    private function warnIfDiskUsageHigh(): void
+    {
+        if (! $this->diskWarning()) {
+            return;
+        }
+
+        Log::warning('Pemakaian disk mendekati batas VPS 25 GB.', [
+            'usage_percent' => $this->diskUsagePercent(),
+            'threshold_percent' => (float) config('vesa.health.disk_warn_percent', 80),
+        ]);
     }
 }

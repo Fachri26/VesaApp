@@ -14,6 +14,12 @@ use App\Support\Wib;
 use Carbon\CarbonInterface;
 use RuntimeException;
 
+/**
+ * Builder data portal klien baca-saja (T-058/T-060).
+ *
+ * Tidak menyediakan aksi tulis atau persetujuan klien; persetujuan estimasi
+ * dicatat manual oleh teknisi/admin dan fitur tulis portal di luar lingkup.
+ */
 class PortalDataBuilder
 {
     private const HIDDEN_DOCUMENT_STATUSES = [

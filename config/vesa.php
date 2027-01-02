@@ -54,7 +54,20 @@ return [
     'health' => [
         'disk_path' => env('VESA_HEALTH_DISK_PATH', storage_path()),
         'min_free_bytes' => (int) env('VESA_HEALTH_MIN_FREE_BYTES', 1_073_741_824),
+        'disk_warn_percent' => (float) env('VESA_HEALTH_DISK_WARN_PERCENT', 80),
         'rate_limit_per_minute' => (int) env('VESA_HEALTH_RATE_LIMIT', 60),
+    ],
+
+    /*
+     * Catatan fitur di luar lingkup MVP (T-060). Tidak ada kode fitur di balik
+     * kunci ini; lihat docs/SCOPE.md dan minta keputusan pemilik sebelum
+     * mengaktifkan salah satunya.
+     */
+    'out_of_scope' => [
+        'jual_beli_laptop_bekas' => 'Di luar lingkup (FR-OP-04): jual-beli laptop bekas, trade-in, dan margin barang bekas.',
+        'multi_tenant' => 'Di luar lingkup (FR-UN-06): satu instalasi satu usaha, tanpa tenant_id/organization_id/workspace_id.',
+        'pembayaran_online' => 'Di luar lingkup (FR-PK-03): tanpa payment gateway, QRIS otomatis, webhook pembayaran, atau rekonsiliasi bank.',
+        'persetujuan_klien_portal' => 'Di luar lingkup (FR-OP-03): portal klien baca-saja, persetujuan estimasi dicatat manual oleh teknisi/admin.',
     ],
 
     'export' => [
