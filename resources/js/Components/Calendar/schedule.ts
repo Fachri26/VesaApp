@@ -1,3 +1,5 @@
+import type { PortalTokenSummary } from '../Portal/types';
+
 export interface ScheduleHistoryItem {
     version: number;
     source: string;
@@ -33,6 +35,7 @@ export interface ScheduleRow {
     maps_url: string | null;
     whatsapp_message: string;
     history: ScheduleHistoryItem[];
+    portal_tokens: PortalTokenSummary[];
 }
 
 export interface PreviewSchedule {

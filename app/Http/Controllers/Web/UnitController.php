@@ -18,6 +18,7 @@ use App\Services\Audit\VersionMismatchException;
 use App\Services\Units\UnitChecklist;
 use App\Services\Units\UnitNoteService;
 use App\Services\Units\UnitService;
+use App\Support\PortalTokenPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -214,7 +215,8 @@ class UnitController extends Controller
             'statuses' => $this->statusOptions(),
             'nextStatus' => $this->nextStatus($unit->status),
             'channels' => $this->channelOptions(),
-            'statusLinkAvailable' => false,
+            'statusLinkAvailable' => true,
+            'portalTokens' => PortalTokenPresenter::activeFor($unit),
         ]);
     }
 

@@ -5,6 +5,7 @@ namespace Tests\Acceptance;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Payment;
+use App\Services\Portal\PortalTokenService;
 use App\Services\Telegram\Guards\LongMessageGuard;
 use App\Services\Units\UnitService;
 use Illuminate\Support\Facades\Auth;
@@ -183,6 +184,9 @@ class AccessAcceptanceTest extends AcceptanceTestCase
             'schedule_id' => $schedule->id,
         ], 'admin@contoh.test', 'admin');
 
+        $portalToken = app(PortalTokenService::class)
+            ->issueForUnit($unit, 'admin@contoh.test')['token'];
+
         $category = ExpenseCategory::query()->where('name', 'sparepart')->firstOrFail();
         $this->actingAs($admin)->post('/pengeluaran', [
             'amount' => 250000,
@@ -231,6 +235,7 @@ class AccessAcceptanceTest extends AcceptanceTestCase
             'entryType' => 'schedule',
             'entryId' => (int) $schedule->id,
             'version' => 1,
+            'accessToken' => (int) $portalToken->id,
         ];
     }
 

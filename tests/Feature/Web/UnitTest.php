@@ -146,7 +146,8 @@ class UnitTest extends TestCase
                     ->where('unit.code', $unit->code)
                     ->where('unit.status', 'diterima')
                     ->where('nextStatus.value', 'diagnosa')
-                    ->where('statusLinkAvailable', false)
+                    ->where('statusLinkAvailable', true)
+                    ->where('portalTokens', [])
                     ->where('notes', [])
                     ->where('statusLogs', []);
 

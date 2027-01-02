@@ -99,9 +99,11 @@ class ScheduleTest extends TestCase
                         'maps_url',
                         'whatsapp_message',
                         'history',
+                        'portal_tokens',
                     ],
                     array_keys($props['schedules'][0]),
                 );
+                $this->assertSame([], $props['schedules'][0]['portal_tokens']);
 
                 $serialized = json_encode($props, JSON_THROW_ON_ERROR);
                 foreach (['raw_text', 'masked_text', 'password', 'remember_token', 'api_key', 'parse_result_id'] as $forbidden) {

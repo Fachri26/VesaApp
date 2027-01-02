@@ -18,6 +18,7 @@ use App\Http\Controllers\Web\DocumentUnlockController;
 use App\Http\Controllers\Web\ExpenseCategoryController;
 use App\Http\Controllers\Web\ExpenseController;
 use App\Http\Controllers\Web\PaymentController;
+use App\Http\Controllers\Web\PortalLinkController;
 use App\Http\Controllers\Web\ReceiptController;
 use App\Http\Controllers\Web\ReceivableController;
 use App\Http\Controllers\Web\ReplayController;
@@ -69,6 +70,8 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::put('/jadwal/{schedule}', [ScheduleController::class, 'update'])->name('schedules.update');
     Route::post('/jadwal/{schedule}/selesai', [ScheduleController::class, 'complete'])->name('schedules.complete');
     Route::post('/jadwal/{schedule}/batalkan', [ScheduleController::class, 'cancel'])->name('schedules.cancel');
+    Route::post('/jadwal/{schedule}/tautan', [PortalLinkController::class, 'issueSchedule'])
+        ->name('portal-links.schedules.store');
 
     Route::get('/pengeluaran', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::get('/pengeluaran/baru', [ExpenseController::class, 'create'])->name('expenses.create');
@@ -140,6 +143,10 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
     Route::post('/unit/{unit}/checklist', [UnitController::class, 'updateChecklist'])->name('units.checklist.update');
     Route::post('/unit/{unit}/transisi', [UnitController::class, 'transition'])->name('units.transition');
     Route::post('/unit/{unit}/persetujuan', [UnitController::class, 'approve'])->name('units.approve');
+    Route::post('/unit/{unit}/tautan', [PortalLinkController::class, 'issueUnit'])
+        ->name('portal-links.units.store');
+    Route::delete('/tautan-portal/{accessToken}', [PortalLinkController::class, 'revoke'])
+        ->name('portal-links.revoke');
 
     Route::get('/pengaturan', [SettingsController::class, 'index'])->name('settings.index');
     Route::put('/pengaturan/telegram', [SettingsController::class, 'updateBot'])->name('settings.bot.update');
