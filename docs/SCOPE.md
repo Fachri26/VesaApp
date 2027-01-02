@@ -63,6 +63,6 @@ Pagar scope ini tidak menghapus atau menonaktifkan fitur MVP yang mirip:
 - Persetujuan estimasi manual oleh teknisi/admin (T-056).
 - Kredit kelebihan bayar (K8, T-049).
 - Penjualan langsung/barang/jasa dan kwitansi langsung (T-049/T-050).
-- Portal klien baca-saja bertoken (T-058).
+- Portal klien baca-saja bertoken (T-058), yaitu portal baca-saja tanpa aksi tulis.
 - Margin internal per item pada dokumen (T-052).
 - Kategori pengeluaran `lain-lain` dan `sparepart`.
