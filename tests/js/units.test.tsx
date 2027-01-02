@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const postMock = vi.fn();
 const getMock = vi.fn();
+const reloadMock = vi.fn();
 let pageProps: Record<string, unknown> = {};
 
 vi.mock('@inertiajs/react', () => ({
@@ -17,6 +18,7 @@ vi.mock('@inertiajs/react', () => ({
     router: {
         get: (...args: unknown[]) => getMock(...args),
         post: (...args: unknown[]) => postMock(...args),
+        reload: (...args: unknown[]) => reloadMock(...args),
     },
     usePage: () => ({ props: pageProps }),
 }));
@@ -68,7 +70,8 @@ function showProps(overrides: Record<string, unknown> = {}) {
         statuses,
         nextStatus: { value: 'diagnosa', label: 'Diagnosa' },
         channels,
-        statusLinkAvailable: false,
+        statusLinkAvailable: true,
+        portalTokens: [],
         ...overrides,
     };
 }
@@ -152,19 +155,21 @@ describe('Units/Show', () => {
     beforeEach(() => {
         postMock.mockReset();
         getMock.mockReset();
+        reloadMock.mockReset();
         pageProps = showProps();
     });
 
-    it('menampilkan stepper, tautan status nonaktif, dan meneruskan transisi ke tahap berikutnya', () => {
+    it('menampilkan stepper, pengelola tautan status aktif, dan meneruskan transisi ke tahap berikutnya', () => {
         render(<UnitShow />);
 
         expect(screen.getByRole('heading', { name: 'U-7 · Bu Sari' })).toBeInTheDocument();
         const currentStep = document.querySelector('[aria-current="step"]');
         expect(currentStep).not.toBeNull();
         expect(currentStep?.textContent).toContain('Diterima');
-        expect(screen.getByText(/Tombol salin tautan aktif setelah portal klien tersedia/)).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Salin' })).toBeDisabled();
-        expect(screen.getByLabelText('Tautan status klien')).toBeDisabled();
+        expect(screen.getByRole('heading', { name: 'Tautan status klien' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Masa berlaku tautan')).toHaveValue('30');
+        expect(screen.getByRole('button', { name: 'Buat tautan baru' })).toBeEnabled();
+        expect(screen.getByText('Belum ada tautan aktif.')).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole('button', { name: 'Lanjut ke Diagnosa' }));
 
@@ -173,6 +178,94 @@ describe('Units/Show', () => {
             { status: 'diagnosa', version: 1 },
             expect.objectContaining({ preserveScroll: true }),
         );
+    });
+
+    it('membuat tautan portal, menyalin URL sekali tampil, dan memuat ulang daftar token', async () => {
+        const user = userEvent.setup();
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({ url: 'http://localhost/s/TOKEN-RAHASIA' }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText },
+        });
+        document.head.innerHTML = '<meta name="csrf-token" content="csrf-uji">';
+
+        render(<UnitShow />);
+
+        await user.selectOptions(screen.getByLabelText('Masa berlaku tautan'), '7');
+        await user.click(screen.getByRole('button', { name: 'Buat tautan baru' }));
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/unit/7/tautan',
+            expect.objectContaining({
+                method: 'POST',
+                headers: expect.objectContaining({
+                    'X-CSRF-TOKEN': 'csrf-uji',
+                    Accept: 'application/json',
+                }),
+                body: JSON.stringify({ expires_in_days: 7 }),
+            }),
+        );
+
+        const urlInput = await screen.findByLabelText('Tautan status klien');
+        expect(urlInput).toHaveValue('http://localhost/s/TOKEN-RAHASIA');
+        expect(reloadMock).toHaveBeenCalledWith({ preserveState: true, preserveScroll: true });
+
+        await user.click(screen.getByRole('button', { name: 'Salin' }));
+
+        expect(writeText).toHaveBeenCalledWith('http://localhost/s/TOKEN-RAHASIA');
+        expect((await screen.findAllByText('Tautan disalin.')).length).toBeGreaterThan(0);
+
+        vi.unstubAllGlobals();
+        document.head.innerHTML = '';
+    });
+
+    it('menampilkan daftar token aktif dan mencabut tautan lewat ConfirmDialog', async () => {
+        const user = userEvent.setup();
+        pageProps = showProps({
+            portalTokens: [
+                {
+                    id: 12,
+                    created_at: '2026-12-30T02:00:00Z',
+                    expires_at: '2027-01-29T02:00:00Z',
+                    last_accessed_at: null,
+                },
+            ],
+        });
+        const fetchMock = vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => ({ revoked: true }),
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        document.head.innerHTML = '<meta name="csrf-token" content="csrf-uji">';
+
+        render(<UnitShow />);
+
+        expect(screen.getByText(/Terakhir diakses/)).toHaveTextContent('belum pernah');
+
+        await user.click(screen.getByRole('button', { name: 'Cabut tautan' }));
+
+        const dialog = screen.getByRole('dialog');
+        expect(within(dialog).getByText('Cabut tautan ini?')).toBeInTheDocument();
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        await user.click(within(dialog).getByRole('button', { name: 'Cabut tautan' }));
+
+        expect(fetchMock).toHaveBeenCalledWith(
+            '/tautan-portal/12',
+            expect.objectContaining({
+                method: 'DELETE',
+                headers: expect.objectContaining({ 'X-CSRF-TOKEN': 'csrf-uji' }),
+            }),
+        );
+        expect(reloadMock).toHaveBeenCalledWith({ preserveState: true, preserveScroll: true });
+
+        vi.unstubAllGlobals();
+        document.head.innerHTML = '';
     });
 
     it('meminta konfirmasi sebelum menandai unit diambil', () => {

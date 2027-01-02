@@ -9,6 +9,8 @@ import StatusStepper from '../../Components/Units/StatusStepper';
 import ChecklistEditor from '../../Components/Units/ChecklistEditor';
 import NoteList from '../../Components/Units/NoteList';
 import ApprovalForm from '../../Components/Units/ApprovalForm';
+import LinkManager from '../../Components/Portal/LinkManager';
+import type { PortalTokenSummary } from '../../Components/Portal/types';
 import type { UnitChecklistData } from '../../Components/Units/ChecklistEditor';
 import type { UnitNoteRow } from '../../Components/Units/NoteList';
 import type { UnitNoteChannelOption, UnitStatusLogRow } from '../../Components/Units/types';
@@ -37,11 +39,12 @@ interface Props extends PageProps {
     nextStatus: { value: string; label: string } | null;
     channels: UnitNoteChannelOption[];
     statusLinkAvailable: boolean;
+    portalTokens: PortalTokenSummary[];
 }
 
 export default function UnitShow() {
     const page = usePage<Props>();
-    const { auth, nav, unit, notes, statusLogs, statuses, nextStatus, channels, statusLinkAvailable } = page.props;
+    const { auth, nav, unit, notes, statusLogs, statuses, nextStatus, channels, statusLinkAvailable, portalTokens } = page.props;
     const errors = (page.props.errors ?? {}) as Record<string, string | undefined>;
     const flash = (page as unknown as { flash?: Record<string, unknown> }).flash;
     const flashStatus = typeof flash?.status === 'string' ? flash.status : null;
@@ -286,34 +289,13 @@ export default function UnitShow() {
                         onApprove={approve}
                     />
 
-                    <section className="rounded-card border border-outline bg-surface p-5">
-                        <h2 className="text-section-title text-text">Tautan status klien</h2>
-                        <p className="mt-1 text-sm text-text-muted">
-                            Bagikan tautan ini agar klien melihat tahap dan catatan yang tampil ke klien.
-                        </p>
-                        <div className="mt-3 flex items-center gap-2">
-                            <input
-                                type="text"
-                                readOnly
-                                disabled
-                                value=""
-                                data-available={statusLinkAvailable}
-                                placeholder="Belum tersedia"
-                                aria-label="Tautan status klien"
-                                className="min-h-[44px] min-w-0 flex-1 rounded-control border border-outline-input bg-surface-muted px-3 text-sm text-text-muted disabled:cursor-not-allowed"
-                            />
-                            <button
-                                type="button"
-                                disabled
-                                className="inline-flex min-h-[44px] items-center justify-center rounded-control border border-outline-input bg-surface px-4 text-label font-semibold text-text-muted opacity-60 disabled:cursor-not-allowed"
-                            >
-                                Salin
-                            </button>
-                        </div>
-                        <p className="mt-2 text-xs text-text-muted">
-                            Tombol salin tautan aktif setelah portal klien tersedia (T-058).
-                        </p>
-                    </section>
+                    <LinkManager
+                        subjectType="unit"
+                        subjectId={unit.id}
+                        tokens={portalTokens}
+                        available={statusLinkAvailable}
+                        onToast={(message) => setToast({ message, tone: 'success' })}
+                    />
 
                     <section className="rounded-card border border-outline bg-surface p-5">
                         <h2 className="text-section-title text-text">Riwayat status</h2>

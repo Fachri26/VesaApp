@@ -3,6 +3,7 @@ import { Link, router } from '@inertiajs/react';
 import Button from '../../Components/Button';
 import ConfirmDialog from '../../Components/ConfirmDialog';
 import StatusBadge from '../../Components/StatusBadge';
+import LinkManager from '../../Components/Portal/LinkManager';
 import {
     formatDateLong,
     formatWibDateTime,
@@ -189,6 +190,13 @@ export default function SchedulePanel({ schedule, onClose, onToast }: SchedulePa
                             </dd>
                         </dl>
                     </div>
+
+                    <LinkManager
+                        subjectType="schedule"
+                        subjectId={schedule.id}
+                        tokens={schedule.portal_tokens}
+                        onToast={onToast}
+                    />
 
                     <section aria-label="Riwayat jadwal">
                         <h3 className="mb-2 text-label font-semibold text-text">Riwayat</h3>
