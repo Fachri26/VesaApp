@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Queue;
 
+use App\Jobs\ProcessCallbackQuery;
 use App\Jobs\ProcessIncomingMessage;
 use App\Models\Client;
 use App\Models\IncomingMessage;
 use App\Models\Schedule;
 use App\Models\User;
 use App\Services\Audit\EntryWriter;
+use App\Services\Bot\ScheduleCallbackHandler;
+use App\Services\Messaging\Outbox;
+use App\Services\Telegram\ConfirmationService;
 use App\Services\Telegram\MessageProcessor;
 use App\Services\Telegram\Pipeline\MessagePipeline;
 use App\Services\Telegram\Processing\TemporaryProcessingException;
@@ -15,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use RuntimeException;
 use Tests\TestCase;
 
 class QueueSweepTest extends TestCase
@@ -282,6 +287,121 @@ class QueueSweepTest extends TestCase
         );
     }
 
+    public function test_callback_query_menunggu_yang_jatuh_tempo_di_dispatch_ulang_setelah_sweep(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $callback = $this->createCallbackMessage(201, 'menunggu', 0, null);
+
+        $this->artisan('queue:sweep')->assertSuccessful();
+
+        Queue::assertPushed(
+            ProcessCallbackQuery::class,
+            fn (ProcessCallbackQuery $job): bool => $job->messageId === $callback->id,
+        );
+        Queue::assertNotPushed(
+            ProcessIncomingMessage::class,
+            fn (ProcessIncomingMessage $job): bool => $job->messageId === $callback->id,
+        );
+    }
+
+    public function test_callback_query_lease_kedaluwarsa_di_dispatch_ulang_setelah_sweep(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $callback = $this->createCallbackMessage(
+            202,
+            'diproses',
+            1,
+            Carbon::parse('2026-12-24 09:59:00', 'UTC'),
+        );
+
+        $this->artisan('queue:sweep')->assertSuccessful();
+
+        $this->assertDatabaseHas('pesan_masuk', [
+            'id' => $callback->id,
+            'status' => 'menunggu',
+            'lease_until' => null,
+        ]);
+        Queue::assertPushed(
+            ProcessCallbackQuery::class,
+            fn (ProcessCallbackQuery $job): bool => $job->messageId === $callback->id,
+        );
+    }
+
+    public function test_callback_query_gagal_sementara_dijadwalkan_ulang_dan_diproses_lagi(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $realHandler = app(ScheduleCallbackHandler::class);
+        $fail = true;
+        $this->app->bind(ScheduleCallbackHandler::class, function () use (&$fail, $realHandler): ScheduleCallbackHandler {
+            if ($fail) {
+                throw new RuntimeException('gangguan sementara');
+            }
+
+            return $realHandler;
+        });
+
+        $callback = $this->createCallbackMessage(203, 'menunggu', 0, null);
+        $job = new ProcessCallbackQuery($callback->id);
+
+        $job->handle(app(ConfirmationService::class), app(Outbox::class));
+
+        $this->assertDatabaseHas('pesan_masuk', [
+            'id' => $callback->id,
+            'status' => 'menunggu',
+            'attempts' => 1,
+            'lease_until' => null,
+            'last_error' => 'runtimeexception',
+            'available_at' => '2026-12-24 10:00:30',
+        ]);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:31', 'UTC'));
+        $this->artisan('queue:sweep')->assertSuccessful();
+        Queue::assertPushed(
+            ProcessCallbackQuery::class,
+            fn (ProcessCallbackQuery $pushed): bool => $pushed->messageId === $callback->id,
+        );
+
+        $fail = false;
+        $job->handle(app(ConfirmationService::class), app(Outbox::class));
+
+        $this->assertDatabaseHas('pesan_masuk', [
+            'id' => $callback->id,
+            'status' => 'selesai',
+            'attempts' => 2,
+            'lease_until' => null,
+            'last_error' => null,
+        ]);
+        $this->assertDatabaseHas('outbound_messages', [
+            'idempotency_key' => "answer:cb:{$callback->id}",
+        ]);
+    }
+
+    public function test_callback_query_habis_percobaan_ditandai_gagal_tanpa_dispatch(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $callback = $this->createCallbackMessage(204, 'menunggu', 3, null);
+
+        $this->artisan('queue:sweep')->assertSuccessful();
+
+        $this->assertDatabaseHas('pesan_masuk', [
+            'id' => $callback->id,
+            'status' => 'gagal',
+            'last_error' => 'max_attempts',
+        ]);
+        Queue::assertNotPushed(
+            ProcessCallbackQuery::class,
+            fn (ProcessCallbackQuery $job): bool => $job->messageId === $callback->id,
+        );
+    }
+
     private function bindFailingPipeline(): void
     {
         $this->app->instance(MessagePipeline::class, new class implements MessagePipeline
@@ -306,6 +426,26 @@ class QueueSweepTest extends TestCase
             'attempts' => $attempts,
             'lease_until' => $leaseUntil,
             'available_at' => $availableAt ?? Carbon::parse('2026-12-24 09:00:00', 'UTC'),
+            'received_at' => Carbon::parse('2026-12-24 09:00:00', 'UTC'),
+        ]);
+    }
+
+    private function createCallbackMessage(int $updateId, string $status, int $attempts, ?Carbon $leaseUntil): IncomingMessage
+    {
+        return IncomingMessage::query()->create([
+            'update_id' => $updateId,
+            'update_type' => 'callback_query',
+            'update_kind' => 'callback_query',
+            'telegram_id' => 1001,
+            'chat_id' => 1001,
+            'message_id' => 500,
+            'callback_data' => 'tidak-dikenal',
+            'callback_query_id' => 'cbq-'.$updateId,
+            'raw_text' => null,
+            'status' => $status,
+            'attempts' => $attempts,
+            'lease_until' => $leaseUntil,
+            'available_at' => Carbon::parse('2026-12-24 09:00:00', 'UTC'),
             'received_at' => Carbon::parse('2026-12-24 09:00:00', 'UTC'),
         ]);
     }

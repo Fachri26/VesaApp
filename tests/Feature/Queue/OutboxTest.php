@@ -154,6 +154,201 @@ class OutboxTest extends TestCase
         $this->assertSame('Pilih', $channel->calls[0]['message']->text);
     }
 
+    public function test_sweep_men_dispatch_outbound_menunggu_yang_jatuh_tempo(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $due = $this->outboundRow('due', 0, Carbon::parse('2026-12-24 09:59:00', 'UTC'));
+        $future = $this->outboundRow('belum-jatuh-tempo', 1, Carbon::parse('2026-12-24 10:00:01', 'UTC'));
+
+        $this->artisan('queue:sweep')->assertSuccessful();
+
+        Queue::assertPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $due->id,
+        );
+        Queue::assertNotPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $future->id,
+        );
+    }
+
+    public function test_sweep_menghormati_retry_after_outbound(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $row = $this->outboundRow('rate-limited', 0, Carbon::parse('2026-12-24 09:59:00', 'UTC'));
+        $outbox = app(Outbox::class);
+        $claimed = $outbox->claim($row->id);
+        $this->assertNotNull($claimed);
+        $outbox->markFailed($claimed, 'rate_limited', false, 45);
+
+        $fresh = OutboundMessage::query()->findOrFail($row->id);
+        $this->assertSame('menunggu', $fresh->status->value);
+        $this->assertSame('2026-12-24 10:00:45', $fresh->available_at->format('Y-m-d H:i:s'));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:44', 'UTC'));
+        $this->artisan('queue:sweep')->assertSuccessful();
+        Queue::assertNotPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $row->id,
+        );
+
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:46', 'UTC'));
+        $this->artisan('queue:sweep')->assertSuccessful();
+        Queue::assertPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $row->id,
+        );
+    }
+
+    public function test_sweep_menandai_outbound_habis_percobaan_gagal_tanpa_dispatch(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+
+        $exhausted = $this->outboundRow('habis', 3, Carbon::parse('2026-12-24 09:59:00', 'UTC'));
+        $stillLeased = $this->outboundRow('masih-lease', 3, Carbon::parse('2026-12-24 10:05:00', 'UTC'));
+
+        $this->artisan('queue:sweep')->assertSuccessful();
+
+        $this->assertDatabaseHas('outbound_messages', [
+            'id' => $exhausted->id,
+            'status' => 'gagal',
+            'last_error' => 'max_attempts',
+        ]);
+        $this->assertDatabaseHas('outbound_messages', [
+            'id' => $stillLeased->id,
+            'status' => 'menunggu',
+        ]);
+        Queue::assertNotPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $exhausted->id,
+        );
+        Queue::assertNotPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $stillLeased->id,
+        );
+    }
+
+    public function test_outbound_yang_tertinggal_di_tengah_pengiriman_di_dispatch_setelah_lease_kedaluwarsa(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+        $channel = new FakeChannel;
+        $this->app->instance(ChannelInterface::class, $channel);
+
+        $row = $this->outboundRow('tertinggal', 0, Carbon::parse('2026-12-24 09:59:00', 'UTC'));
+        $outbox = app(Outbox::class);
+        $claimed = $outbox->claim($row->id);
+
+        $this->assertNotNull($claimed);
+        $this->assertSame(1, $claimed->attempts);
+        $this->assertSame('2026-12-24 10:02:00', $claimed->available_at->format('Y-m-d H:i:s'));
+
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:01:00', 'UTC'));
+        $this->artisan('queue:sweep')->assertSuccessful();
+        Queue::assertNotPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $row->id,
+        );
+
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:02:01', 'UTC'));
+        $this->artisan('queue:sweep')->assertSuccessful();
+        Queue::assertPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $row->id,
+        );
+
+        (new SendOutboundMessage($row->id))->handle($outbox, $channel);
+
+        $fresh = OutboundMessage::query()->findOrFail($row->id);
+        $this->assertSame('terkirim', $fresh->status->value);
+        $this->assertSame(2, $fresh->attempts);
+        $this->assertCount(1, $channel->calls);
+    }
+
+    public function test_sweep_dispatch_ganda_outbound_tidak_mengirim_dua_kali(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+        $channel = new FakeChannel;
+        $this->app->instance(ChannelInterface::class, $channel);
+
+        $row = $this->outboundRow('ganda', 0, Carbon::parse('2026-12-24 09:59:00', 'UTC'));
+
+        $this->artisan('queue:sweep')->assertSuccessful();
+        $this->artisan('queue:sweep')->assertSuccessful();
+        Queue::assertPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $row->id,
+        );
+
+        $outbox = app(Outbox::class);
+        (new SendOutboundMessage($row->id))->handle($outbox, $channel);
+        (new SendOutboundMessage($row->id))->handle($outbox, $channel);
+
+        $this->assertCount(1, $channel->calls);
+        $this->assertDatabaseCount('outbound_messages', 1);
+        $this->assertDatabaseHas('outbound_messages', [
+            'id' => $row->id,
+            'status' => 'terkirim',
+            'attempts' => 1,
+        ]);
+    }
+
+    public function test_403_tetap_permanen_dan_tidak_di_dispatch_sweep(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00', 'UTC'));
+        $channel = new FakeChannel;
+        $channel->failWith[] = new BotBlockedException;
+        $this->app->instance(ChannelInterface::class, $channel);
+
+        $row = $this->outboundRow('diblokir', 0, Carbon::parse('2026-12-24 09:59:00', 'UTC'));
+        $outbox = app(Outbox::class);
+
+        (new SendOutboundMessage($row->id))->handle($outbox, $channel);
+        $this->assertDatabaseHas('outbound_messages', [
+            'id' => $row->id,
+            'status' => 'gagal',
+            'attempts' => 1,
+            'last_error' => 'bot_blocked',
+        ]);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:10:00', 'UTC'));
+        $this->artisan('queue:sweep')->assertSuccessful();
+
+        Queue::assertNotPushed(
+            SendOutboundMessage::class,
+            fn (SendOutboundMessage $job): bool => $job->outboundId === $row->id,
+        );
+        $this->assertCount(1, $channel->calls);
+        $this->assertDatabaseHas('outbound_messages', [
+            'id' => $row->id,
+            'status' => 'gagal',
+            'attempts' => 1,
+        ]);
+    }
+
+    private function outboundRow(string $key, int $attempts, Carbon $availableAt): OutboundMessage
+    {
+        return OutboundMessage::query()->create([
+            'idempotency_key' => $key,
+            'telegram_id' => 1001,
+            'chat_id' => 1001,
+            'kind' => 'teks',
+            'payload' => ['text' => 'Halo'],
+            'status' => 'menunggu',
+            'attempts' => $attempts,
+            'available_at' => $availableAt,
+            'created_at' => now('UTC'),
+            'updated_at' => now('UTC'),
+        ]);
+    }
+
     private function bindSuccessPipeline(int $clientId): void
     {
         $this->app->instance(MessagePipeline::class, new class($clientId) implements MessagePipeline
