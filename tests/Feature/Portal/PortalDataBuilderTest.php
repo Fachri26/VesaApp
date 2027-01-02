@@ -43,6 +43,9 @@ class PortalDataBuilderTest extends TestCase
         'subtotal',
         'discount',
         'tax_percent',
+        'modal',
+        'laba',
+        'profit',
         'settings',
         'audit_logs',
         'parse_results',
@@ -226,6 +229,28 @@ class PortalDataBuilderTest extends TestCase
         $root = Client::factory()->create();
         $client->forceFill(['merged_into_id' => $root->id, 'archived_at' => now('UTC')])->save();
         $rootDoc = $this->document($root, 'INV-021/VC/I/2027', DocumentType::Invoice, DocumentStatus::Lunas, '2027-01-03', 'Dokumen Utama');
+
+        $data = app(PortalDataBuilder::class)->forToken($issued['token']);
+
+        $this->assertSame(
+            [$rootDoc->id, $oldDoc->id],
+            array_column($data['documents'], 'id'),
+        );
+        $this->assertNoForbiddenKeys($data);
+    }
+
+    public function test_token_jadwal_menampilkan_dokumen_klien_ter_merge(): void
+    {
+        Carbon::setTestNow(CarbonImmutable::parse('2027-01-02 01:00:00', 'UTC'));
+        $client = Client::factory()->create();
+        $schedule = Schedule::factory()->create(['client_id' => $client->id]);
+        $oldDoc = $this->document($client, 'INV-030/VC/I/2027', DocumentType::Invoice, DocumentStatus::Terkirim, '2027-01-02', 'Dokumen Lama');
+
+        $issued = app(PortalTokenService::class)->issueForSchedule($schedule, 'admin@contoh.test');
+
+        $root = Client::factory()->create();
+        $client->forceFill(['merged_into_id' => $root->id, 'archived_at' => now('UTC')])->save();
+        $rootDoc = $this->document($root, 'INV-031/VC/I/2027', DocumentType::Invoice, DocumentStatus::Lunas, '2027-01-03', 'Dokumen Utama');
 
         $data = app(PortalDataBuilder::class)->forToken($issued['token']);
 

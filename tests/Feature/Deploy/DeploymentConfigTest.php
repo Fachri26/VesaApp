@@ -75,6 +75,34 @@ class DeploymentConfigTest extends TestCase
         $this->assertStringNotContainsString('/var/www/vesa/.env', $nginx);
     }
 
+    public function test_pola_map_nginx_meredaksi_token_pada_path_portal_dan_s(): void
+    {
+        $nginx = file_get_contents(base_path('deploy/nginx/vesa.conf'));
+        $this->assertSame(1, preg_match('/map\s+\$uri\s+\$vesa_log_uri\s*\{(?<map>[^}]*)\}/s', $nginx, $mapBlock));
+        $map = $mapBlock['map'];
+
+        $this->assertSame(1, preg_match('/~(\^\/s\/)\s+(\S+);/', $map, $sRule));
+        $this->assertSame(1, preg_match('/~(\^\/portal\/)\s+(\S+);/', $map, $portalRule));
+
+        $sPattern = '~'.$sRule[1].'~';
+        $portalPattern = '~'.$portalRule[1].'~';
+        $token = str_repeat('A', 43);
+        $cases = [
+            '/s/'.$token => '/s/[REDACTED]',
+            '/portal/'.$token.'/dokumen/12' => '/portal/[REDACTED]',
+            '/portal/berkas/12' => '/portal/[REDACTED]',
+        ];
+
+        foreach ($cases as $uri => $expected) {
+            $redacted = preg_match($portalPattern, $uri) === 1
+                ? $portalRule[2]
+                : (preg_match($sPattern, $uri) === 1 ? $sRule[2] : $uri);
+
+            $this->assertSame($expected, $redacted);
+            $this->assertStringNotContainsString($token, $redacted);
+        }
+    }
+
     public function test_php_fpm_and_supervisor_cron_are_sized_for_two_gb_vps(): void
     {
         $fpm = file_get_contents(base_path('deploy/php-fpm/vesa.conf'));

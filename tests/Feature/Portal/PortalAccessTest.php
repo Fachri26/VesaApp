@@ -6,6 +6,7 @@ use App\Enums\DocumentStatus;
 use App\Enums\DocumentType;
 use App\Enums\JobType;
 use App\Enums\ScheduleStatus;
+use App\Enums\UnitStatus;
 use App\Models\AccessToken;
 use App\Models\Client;
 use App\Models\Document;
@@ -17,8 +18,10 @@ use App\Services\Units\UnitService;
 use App\Support\Wib;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -45,6 +48,9 @@ class PortalAccessTest extends TestCase
         'subtotal',
         'discount',
         'tax_percent',
+        'modal',
+        'laba',
+        'profit',
         'settings',
         'audit_logs',
         'parse_results',
@@ -101,6 +107,17 @@ class PortalAccessTest extends TestCase
         $this->assertArrayNotHasKey('bot', $page['props']);
         $this->assertSame('unit', $page['props']['portal']['type']);
         $this->assertSame($unit->code, $page['props']['portal']['unit']['code']);
+        $this->assertSame(
+            UnitStatus::values(),
+            array_column($page['props']['portal']['unit']['steps'], 'value'),
+        );
+        $this->assertSame('diterima', $page['props']['portal']['unit']['status']);
+        $this->assertSame('Diterima', $page['props']['portal']['unit']['status_label']);
+        $this->assertSame(
+            ['bawaan' => ['unit'], 'kurang' => [], 'lebih' => []],
+            $page['props']['portal']['unit']['checklist'],
+        );
+        $this->assertNull($page['props']['portal']['unit']['collected_at']);
         $this->assertSame(
             ['body', 'created_at'],
             array_keys($page['props']['portal']['notes'][0]),
@@ -280,9 +297,13 @@ class PortalAccessTest extends TestCase
             ['PATCH', '/s/'.$plain],
             ['DELETE', '/s/'.$plain],
             ['POST', '/portal/'.$plain.'/dokumen/'.$documentId],
+            ['PUT', '/portal/'.$plain.'/dokumen/'.$documentId],
+            ['PATCH', '/portal/'.$plain.'/dokumen/'.$documentId],
             ['DELETE', '/portal/'.$plain.'/dokumen/'.$documentId],
             ['POST', '/portal/berkas/'.$documentId],
             ['PUT', '/portal/berkas/'.$documentId],
+            ['PATCH', '/portal/berkas/'.$documentId],
+            ['DELETE', '/portal/berkas/'.$documentId],
         ];
 
         foreach ($requests as [$method, $uri]) {
@@ -389,6 +410,35 @@ class PortalAccessTest extends TestCase
                 $props = $page->toArray()['props'];
                 $this->assertSame([], $props['portalTokens']);
             });
+    }
+
+    public function test_plain_token_tidak_masuk_log_aplikasi_saat_terbit_akses_dan_pencabutan(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(CarbonImmutable::parse('2027-01-05 03:00:00', 'UTC'));
+        Event::fake([MessageLogged::class]);
+
+        $admin = $this->admin();
+        $client = Client::factory()->create();
+        $unit = app(UnitService::class)->create(['client_id' => $client->id], 'admin@contoh.test', 'admin');
+
+        $issued = $this->actingAs($admin)
+            ->postJson("/unit/{$unit->id}/tautan", ['expires_in_days' => 30])
+            ->assertStatus(201);
+        $plain = substr((string) $issued->json('url'), strrpos((string) $issued->json('url'), '/') + 1);
+        $tokenId = (int) $issued->json('link.id');
+
+        $this->get('/s/'.$plain)->assertOk();
+        $this->actingAs($admin)
+            ->deleteJson("/tautan-portal/{$tokenId}")
+            ->assertOk();
+
+        Event::assertNotDispatched(MessageLogged::class, function (MessageLogged $event) use ($plain): bool {
+            $context = json_encode($event->context, JSON_THROW_ON_ERROR);
+
+            return str_contains((string) $event->message, $plain)
+                || str_contains($context, $plain);
+        });
     }
 
     public function test_admin_dapat_menerbitkan_tautan_jadwal_dan_daftar_token_aktif_tampil_di_halaman_jadwal(): void
