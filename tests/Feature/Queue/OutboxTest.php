@@ -18,6 +18,7 @@ use App\Services\Telegram\Pipeline\MessagePipeline;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Tests\Support\FakeChannel;
 use Tests\TestCase;
 
@@ -29,6 +30,19 @@ class OutboxTest extends TestCase
     {
         Carbon::setTestNow();
         parent::tearDown();
+    }
+
+    public function test_enqueue_dengan_pecahan_detik_tidak_membulatkan_available_at_ke_depan(): void
+    {
+        Queue::fake();
+        Carbon::setTestNow(Carbon::parse('2026-12-24 10:00:00.750000', 'UTC'));
+        $this->app->instance(ChannelInterface::class, new FakeChannel);
+
+        $row = app(Outbox::class)->enqueue('pecahan-detik', 1001, 'teks', ['text' => 'Halo']);
+
+        $this->assertNotNull($row);
+        $availableAt = (string) DB::table('outbound_messages')->where('id', $row->id)->value('available_at');
+        $this->assertStringStartsWith('2026-12-24 10:00:00', $availableAt);
     }
 
     public function test_duplicate_idempotency_key_only_creates_one_row(): void

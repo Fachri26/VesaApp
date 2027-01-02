@@ -7,7 +7,9 @@ use App\Models\TelegramUser;
 use App\Services\Telegram\Guards\NonTextGuard;
 use App\Services\Telegram\MessageProcessor;
 use App\Services\Telegram\Pipeline\MessagePipeline;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
@@ -173,6 +175,35 @@ class NonTextMediaRejectionTest extends TestCase
 
         $this->assertSame(2, DB::table('outbound_messages')->count());
         $this->assertSame(0, $this->pipelineCalls);
+    }
+
+    public function test_available_at_dibulatkan_ke_bawah_detik_bukan_ke_depan(): void
+    {
+        Carbon::setTestNow(CarbonImmutable::parse('2026-12-24 10:00:00.750000', 'UTC'));
+
+        try {
+            $update = [
+                'update_id' => 9301,
+                'message' => [
+                    'message_id' => 801,
+                    'from' => ['id' => 1001, 'is_bot' => false, 'first_name' => 'Pengirim'],
+                    'chat' => ['id' => 1001, 'type' => 'private'],
+                    'date' => 1_797_000_000,
+                    'photo' => [
+                        ['file_id' => 'FILE-ID-UJI', 'file_unique_id' => 'UNIK-UJI', 'width' => 100, 'height' => 100],
+                    ],
+                ],
+            ];
+
+            $this->postJson('/telegram/webhook', $update, [
+                'X-Telegram-Bot-Api-Secret-Token' => self::SECRET,
+            ])->assertOk();
+
+            $availableAt = (string) DB::table('pesan_masuk')->where('update_id', 9301)->value('available_at');
+            $this->assertStringStartsWith('2026-12-24 10:00:00', $availableAt);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_pesan_teks_biasa_tetap_diproses_pipeline(): void

@@ -172,7 +172,7 @@ final class MessageProcessor
             ->update([
                 'status' => 'menunggu',
                 'lease_until' => null,
-                'available_at' => CarbonImmutable::now('UTC')->addSeconds($delay),
+                'available_at' => CarbonImmutable::now('UTC')->startOfSecond()->addSeconds($delay),
                 'last_error' => $reasonCode,
             ]);
     }
