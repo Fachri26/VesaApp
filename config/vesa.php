@@ -54,6 +54,7 @@ return [
     'health' => [
         'disk_path' => env('VESA_HEALTH_DISK_PATH', storage_path()),
         'min_free_bytes' => (int) env('VESA_HEALTH_MIN_FREE_BYTES', 1_073_741_824),
+        'disk_warn_percent' => (float) env('VESA_HEALTH_DISK_WARN_PERCENT', 80),
         'rate_limit_per_minute' => (int) env('VESA_HEALTH_RATE_LIMIT', 60),
     ],
 

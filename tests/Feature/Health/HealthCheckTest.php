@@ -3,6 +3,7 @@
 namespace Tests\Feature\Health;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class HealthCheckTest extends TestCase
@@ -61,6 +62,27 @@ class HealthCheckTest extends TestCase
         } finally {
             config()->set('vesa.health.disk_path', $originalPath);
             config()->set('vesa.health.min_free_bytes', $originalMinFree);
+        }
+    }
+
+    public function test_health_melaporkan_peringatan_disk_saat_pemakaian_di_atas_ambang(): void
+    {
+        $originalThreshold = config('vesa.health.disk_warn_percent');
+        Log::spy();
+
+        try {
+            config()->set('vesa.health.disk_warn_percent', -1);
+
+            $this->get('/up')->assertOk()->assertExactJson(['status' => 'ok']);
+
+            Log::shouldHaveReceived('warning')
+                ->atLeast()
+                ->once()
+                ->withArgs(fn (string $message, array $context = []): bool => str_contains($message, 'disk')
+                    && array_key_exists('usage_percent', $context)
+                    && array_key_exists('threshold_percent', $context));
+        } finally {
+            config()->set('vesa.health.disk_warn_percent', $originalThreshold);
         }
     }
 
